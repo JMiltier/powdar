@@ -91,6 +91,22 @@ const hhmm = (t) => {
   if (!Number.isFinite(h)) return null;
   return `${((h + 11) % 12) + 1}${m ? `:${String(m).padStart(2, '0')}` : ''}${h < 12 ? 'a' : 'p'}`;
 };
+// Opening day as the mountain's own homepage gives it, when it moves it ("we are postponing Beaver
+// Creek's Opening Day to Saturday, November 28th"): → 'YYYY-MM-DD' in the season, or null. Only the
+// latest date the page mentions with "Opening Day" counts (a postponement names the new one).
+const MONTH_NUM = { january: 1, february: 2, march: 3, april: 4, may: 5, june: 6, july: 7, august: 8, september: 9, october: 10, november: 11, december: 12 };
+export function parseVailOpeningDay(html, season) {
+  const text = html.replace(/\\u0027/g, "'").replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const dates = [...text.matchAll(/Opening Day[^.]{0,40}?\b(?:to|on|is|:)?\s*(?:[A-Z][a-z]+day,?\s+)?(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})(?:st|nd|rd|th)?/gi)]
+    .map((m) => {
+      const mo = MONTH_NUM[m[1].toLowerCase()];
+      const y = mo >= 8 ? Number(season.start.slice(0, 4)) : Number(season.start.slice(0, 4)) + 1;
+      return `${y}-${String(mo).padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+    })
+    .filter((d) => d >= season.start && d <= season.end);
+  return dates.length ? dates.sort().at(-1) : null;
+}
+
 const VAIL_LEVEL = { 1: 'green', 2: 'blue', 3: 'black', 4: 'double', 5: 'park' };
 export function parseVailTerrain(html) {
   // The first copy with lifts in it (Crested Butte's page carries an empty one first).

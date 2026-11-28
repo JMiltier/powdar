@@ -48,14 +48,32 @@ export function last24(r, ctx) {
   return { v: m ?? null, est: m != null };
 }
 
-// The last n report days (7 AM to 7 AM), oldest first: what the resort reported where it did (its
-// snow log, src/report.js snowLog), otherwise the models' estimate (est: true).
+// The day this morning's report time falls on: the last whole report day is the one before it.
+export function anchorDay(ctx) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: ctx.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(reportAnchor(ctx)));
+}
+// Where a resort's past days end: after its latest report, if it has posted this morning (most do by
+// 5–6 AM, before the 7 AM report time); otherwise at this morning's report time. So its days line up
+// with its own 48 hours and 7 days at any hour. (By the calendar day alone, its days and its own totals
+// ran a day apart until 7 AM: Wolf Creek, Nov 28, 2026, "2″ over the week" against its own 14″; by the
+// 7 AM time alone, the night's snow at resorts that had posted at 5 AM went missing until 7.)
+export function windowEnd(r, ctx) {
+  const at = anchorDay(ctx);
+  const last = (r.snowLog ?? []).reduce((m, e) => (e.date > m ? e.date : m), '');
+  if (!last) return at;
+  const next = addDays(last, 1); // (a report covers the day before the day it's posted)
+  return next > at ? (next < ctx.today ? next : ctx.today) : at;
+}
+
+// The last n report days (7 AM to 7 AM) before this morning's report time, oldest first: what the resort
+// reported where it did (its snow log, src/report.js snowLog), otherwise the models' estimate (est: true).
 export function pastSnow(r, n, ctx) {
+  const end = windowEnd(r, ctx);
   const logged = new Map((r.snowLog ?? []).map((e) => [e.date, e.snow]));
   const near = r.forecast?.nearby?.days ?? {};
   const model = new Map((r.forecast?.pastDays ?? []).map((d) => [d.date, near[d.date] ?? d.snow]));
   return Array.from({ length: n }, (_, i) => {
-    const date = addDays(ctx.today, i - n);
+    const date = addDays(end, i - n);
     if (logged.has(date)) return { date, snow: logged.get(date), est: false };
     const m = model.get(date);
     return { date, snow: m ?? null, est: m != null };
@@ -67,14 +85,21 @@ export function pastSnow(r, n, ctx) {
 // estimate of the rest (Northstar, Nov 26, 2026: "7 days 39.8″" over six reported days of 0″ and one
 // estimated at ~11″; its page said 18″ later the same morning). Under the days' sum it stands: then the
 // log has counted something twice (Beaver Creek, Nov 23: 20.5″ logged, its own 13.8″).
+// How much more than its days a total may be: 6″ or half again their sum, the estimate for any days it
+// didn't report (generously), or half again what the models saw over the span, whichever is most. (A
+// report missed or revised late, or a resort counting its week a little differently, leaves a few
+// inches between them: Wolf Creek's 14″ over days logged at 10″, Brighton's 9″ over 3″, Nov 28, stand.
+// A total many times anything reported or modeled is a page fault: Northstar's 39.8″, Nov 26.)
 export function ownFits(r, n, own, ctx) {
   const days = pastSnow(r, n, ctx);
   const logged = days.filter((d) => !d.est && d.snow != null);
   const sum = logged.reduce((a, d) => a + d.snow, 0);
-  const rest = days.filter((d) => d.est || d.snow == null).reduce((a, d) => a + (d.snow ?? 0), 0);
   if (!logged.length || own <= sum) return true;
-  if (logged.length === n) return own - sum <= Math.max(2, 0.25 * sum);
-  return own - sum <= 2.5 * rest + 3;
+  const rest = days.filter((d) => d.est || d.snow == null).reduce((a, d) => a + (d.snow ?? 0), 0);
+  const near = r.forecast?.nearby?.days ?? {};
+  const model = new Map((r.forecast?.pastDays ?? []).map((d) => [d.date, near[d.date] ?? d.snow]));
+  const modelSpan = days.reduce((a, d) => a + (model.get(d.date) ?? 0), 0);
+  return own - sum <= Math.max(6, 0.5 * sum, 2.5 * rest, 1.5 * modelSpan);
 }
 
 // The resort's own figure for the span while its report is current (and its days account for it); with
@@ -83,10 +108,9 @@ export function ownFits(r, n, own, ctx) {
 export function pastSpan(r, n, own, ctx) {
   if (own != null && reportCurrent(r, ctx) && ownFits(r, n, own, ctx)) return { v: own, est: false };
   const rolling = n === 3 ? modelPast(r, ctx)?.h72 : modelPast(r, ctx)?.h168;
-  if (rolling != null && !(r.snowLog ?? []).some((e) => e.date >= addDays(ctx.today, -n))) return { v: rolling, est: true };
-  // (A day logged for today, from an older build's afternoon rule, counts as the last of the n.)
-  const todays = (r.snowLog ?? []).find((e) => e.date === ctx.today);
-  const days = todays ? [...pastSnow(r, n - 1, ctx), { date: ctx.today, snow: todays.snow, est: false }] : pastSnow(r, n, ctx);
+  const end = windowEnd(r, ctx);
+  if (rolling != null && !(r.snowLog ?? []).some((e) => e.date >= addDays(end, -n) && e.date < end)) return { v: rolling, est: true };
+  const days = pastSnow(r, n, ctx);
   if (days.every((d) => d.snow == null)) return { v: null, est: false };
   return { v: Math.round(days.reduce((a, d) => a + (d.snow ?? 0), 0) * 10) / 10, est: days.some((d) => d.est || d.snow == null) };
 }

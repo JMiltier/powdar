@@ -55,7 +55,7 @@ export const PLANNED = {
   '2026-27': {
     breckenridge: { open: '2026-11-06' },
     vail: { open: '2026-11-13' },
-    'beaver-creek': { open: '2026-11-25' },
+    'beaver-creek': { open: '2026-11-28' }, // postponed from Nov 25 for warm temperatures (beavercreek.com)
     'crested-butte': { open: '2026-11-25' },
     keystone: { open: '2026-10-30', opened: true },
     // Opened Oct 31, closed Nov 1 by the southwest floods (open again only Nov 14–15), reopening all

@@ -69,3 +69,11 @@ test('Vail snow report: Pacific time stamps, and a page of zeros is no report', 
   const zeros = { Inches: '0', Centimeters: '0' };
   assert.equal(parseVailSnow(page('snowReportData', { TwentyFourHourSnowfall: zeros, FortyEightHourSnowfall: zeros, SevenDaySnowfall: zeros, BaseDepth: zeros, CurrentSeason: zeros, LastUpdatedText: 'Updated November 01, 2026 at 10:00 AM PST' })), null);
 });
+
+test("Vail homepage: a moved opening day ('postponing … Opening Day to Saturday, November 28th')", async () => {
+  const { parseVailOpeningDay } = await import('../src/vail.js');
+  const season = { start: '2026-10-01', end: '2027-06-30' };
+  const html = `{"Body":"Due to early November warm temperatures, we are postponing Beaver Creek\\u0027s Opening Day to Saturday, November 28th.","Title":"Opening Day November 28th"}`;
+  assert.equal(parseVailOpeningDay(html, season), '2026-11-28');
+  assert.equal(parseVailOpeningDay('<p>Plan your trip</p>', season), null);
+});

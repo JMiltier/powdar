@@ -1,5 +1,10 @@
 // Fetches fresh data and writes public/data.json. Run by the GitHub Action every 30 minutes.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { useFetchCache } from './fetch-cache.mjs';
+// (FETCH_CACHE=<folder>: record every download, or replay them, to compare two versions of the code.)
+if (process.env.FETCH_CACHE) useFetchCache(process.env.FETCH_CACHE);
+// (BUILD_NOW=<ms>: build as of that moment, so two builds compare like for like.)
+const buildNow = process.env.BUILD_NOW ? new Date(Number(process.env.BUILD_NOW)) : new Date();
 import { fetchSnowcast } from '../src/snowcast.js';
 import { buildReport, calibrateNearby, FORECAST_METHOD, REGIONS as STATE_REGIONS } from '../src/report.js';
 import { buildStateReport } from '../src/state-report.js';
@@ -45,14 +50,14 @@ if (skipModels) console.log('Colorado model forecasts are under an hour old: reu
 
 // Last published lift checks, reused outside the ski day.
 const prevLifts = Object.fromEntries((liveCo?.resorts ?? []).filter((r) => r.lifts).map((r) => [r.id, r.lifts]));
-let report = await buildReport({ log: (msg) => console.warn(msg), skipModels, prevLifts, prevEnsemble: liveCo?.ensemble ?? null, prevResorts: Object.fromEntries((liveCo?.resorts ?? []).map((r) => [r.id, r])) });
+let report = await buildReport({ now: buildNow, log: (msg) => console.warn(msg), skipModels, prevLifts, prevEnsemble: liveCo?.ensemble ?? null, prevResorts: Object.fromEntries((liveCo?.resorts ?? []).map((r) => [r.id, r])) });
 console.log(summary(report));
 
 // GitHub's servers sometimes can't connect to the weather models for a minute or two.
 if (!modelsOk(report) && !skipModels) {
   console.log(`Weather models unreachable; trying again in ${RETRY_AFTER_MS / 1000}s.`);
   await sleep(RETRY_AFTER_MS);
-  const again = await buildReport({ log: (msg) => console.warn(msg), prevLifts, prevEnsemble: liveCo?.ensemble ?? null, prevResorts: Object.fromEntries((liveCo?.resorts ?? []).map((r) => [r.id, r])) });
+  const again = await buildReport({ now: buildNow, log: (msg) => console.warn(msg), prevLifts, prevEnsemble: liveCo?.ensemble ?? null, prevResorts: Object.fromEntries((liveCo?.resorts ?? []).map((r) => [r.id, r])) });
   console.log(summary(again));
   if (modelsOk(again) || again.sources.coloradoSki) report = again;
 }
@@ -108,7 +113,7 @@ calibrateNearby(report.resorts); // (after any reused forecast is back: from thi
 await writeFile(new URL('../public/data.json', import.meta.url), JSON.stringify(report)); // older app versions
 await writeFile(new URL('../public/data/co.json', import.meta.url), JSON.stringify(report));
 console.log('Wrote Colorado');
-findings.push(...auditArea(report, liveCo));
+findings.push(...auditArea(report, liveCo, buildNow.getTime()));
 
 // ---------- The other areas: the same pipeline as Colorado (src/report.js REGIONS) ----------
 // (See AREAS in public/app.js.) Their weather models every 2 hours (Colorado's hourly), to stay inside
@@ -123,6 +128,7 @@ async function buildArea(code) {
     // (Forecasts from before the hour-by-hour estimate and report-time past totals were added are refetched.)
     const skip = Boolean(prev && age < 2 * 3_600_000 && prev.resorts?.every((r) => !r.forecast || ('hourly' in r.forecast && 'past' in r.forecast && r.forecast.method === FORECAST_METHOD)));
     const rep = await buildReport({
+      now: buildNow,
       region: R, log: (msg) => console.warn(`${R.name}: ${msg}`), skipModels: skip,
       prevLifts: Object.fromEntries((prev?.resorts ?? []).filter((r) => r.lifts).map((r) => [r.id, r.lifts])),
       prevEnsemble: prev?.ensemble ?? null,
@@ -136,7 +142,7 @@ async function buildArea(code) {
     }
     calibrateNearby(rep.resorts); // (after any reused forecast is back: from this update's reports)
     await writeFile(new URL(`../public/${file}`, import.meta.url), JSON.stringify(rep));
-    findings.push(...auditArea(rep, prev));
+    findings.push(...auditArea(rep, prev, buildNow.getTime()));
     console.log(`Wrote ${R.name}`);
   } catch (err) {
     console.warn(`${R.name} failed (${err.message}); keeping the last one.`);

@@ -37,3 +37,17 @@ test("views: yesterday's report isn't the last 24 hours; the estimate is", () =>
   assert.equal(reportCurrent(r, ctx), false);
   assert.deepEqual(last24(r, ctx), { v: 1, est: true });
 });
+
+test("views: before 7 AM the week ends at yesterday morning's reports, matching the resort's own 7 days (Wolf Creek, Nov 28)", () => {
+  const early = { today: '2026-11-28', tz: 'America/Denver', now: Date.parse('2026-11-28T12:58:00Z') }; // 5:58 AM
+  const log = [['2026-11-20', 8], ['2026-11-21', 0], ['2026-11-22', 0], ['2026-11-23', 2], ['2026-11-24', 0], ['2026-11-25', 0], ['2026-11-26', 0]].map(([date, snow]) => ({ date, snow }));
+  const r = { report: { new24: 0, new48: 0, new7d: 10, updated: '2026-11-27' }, snowLog: log, forecast: { past: [{ asOf: Date.parse('2026-11-27T14:00:00Z'), h24: 0, h72: 0, h168: 10 }] } };
+  assert.equal(pastTotal(r, 7, early).v, 10);
+  assert.equal(pastTotal(r, 3, early).v, 0);
+});
+
+test("views: a resort that posted at 5 AM has last night in its days before 7 AM (A-Basin, Nov 28)", () => {
+  const early = { today: '2026-11-28', tz: 'America/Denver', now: Date.parse('2026-11-28T13:02:00Z') }; // 6:02 AM
+  const r = { report: { new24: 4, new48: 4, new7d: 5, updated: '2026-11-28T05:47:21-07:00' }, snowLog: [{ date: '2026-11-25', snow: 0 }, { date: '2026-11-26', snow: 0 }, { date: '2026-11-27', snow: 4 }], forecast: { past: [{ asOf: Date.parse('2026-11-27T14:00:00Z'), h24: 0, h72: 0, h168: 0 }] } };
+  assert.equal(pastTotal(r, 3, early).v, 4);
+});

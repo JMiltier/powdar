@@ -6,7 +6,7 @@
 //         with its neighbors; a big change between updates with nothing new to explain it);
 //   info: worth knowing (a report gone stale).
 // The app's numbers come from public/views.js, the same code the app runs.
-import { pastViews, reportCurrent, pastSnow } from '../public/views.js';
+import { pastViews, reportCurrent, pastSnow, ownFits } from '../public/views.js';
 
 const km = ([a1, o1], [a2, o2]) => {
   const rad = Math.PI / 180;
@@ -40,8 +40,14 @@ export function auditArea(data, prev = null, now = Date.now()) {
       // estimate for them, as the app allows, public/views.js ownFits.)
       const rest = days.filter((d) => d.est || d.snow == null).reduce((a, d) => a + (d.snow ?? 0), 0);
       const tol = Math.max(2, 0.25 * rep.new7d);
-      if (rep.new7d != null && logged.length >= 5 && (sum7 > rep.new7d + tol || rep.new7d - sum7 > (logged.length === 7 ? tol : 2.5 * rest + 3))) {
-        add('warn', r, 'own-totals', `its days add up to ${r1(sum7)}″ over the week; its own 7-day total says ${rep.new7d}″`);
+      // (Its days over its own total: the app shows the resort's total, so only a note. Its total far
+      // over its days: the app won't use that total, so a warning: someone should look.)
+      if (rep.new7d != null && logged.length >= 5 && sum7 > rep.new7d + tol) add('info', r, 'own-totals', `its days add up to ${r1(sum7)}″ over the week, more than its own 7-day total of ${rep.new7d}″ (shown)`);
+      else if (rep.new7d != null && logged.length >= 5 && !ownFits(r, 7, rep.new7d, ctx)) {
+        add('warn', r, 'own-totals', `its days add up to ${r1(sum7)}″ over the week; its own 7-day total says ${rep.new7d}″, more than they and the models can account for (not shown)`);
+      } else if (rep.new7d != null && logged.length === 7 && rep.new7d - sum7 > tol) {
+        // (Shown, but its days are short of it: one of them is probably logged wrong, which −3d uses.)
+        add('info', r, 'own-totals', `its days add up to ${r1(sum7)}″ over the week, short of its own 7-day total of ${rep.new7d}″ (shown): a day may be logged wrong`);
       }
       const two = days.slice(-2);
       if (rep.new48 != null && two.every((d) => !d.est && d.snow != null)) {
@@ -49,6 +55,10 @@ export function auditArea(data, prev = null, now = Date.now()) {
         if (Math.abs(sum2 - rep.new48) > Math.max(1.5, 0.25 * rep.new48)) add('warn', r, 'own-totals', `its last two days add up to ${r1(sum2)}″; its own 48 hours say ${rep.new48}″`);
       }
     }
+    // An opening day that has passed without the resort opening: its date has likely moved (Beaver
+    // Creek, Nov 25, 2026, postponed to Nov 28); and "probably open" with nothing live to confirm it.
+    if (r.status?.state === 'late') add('warn', r, 'opening', `not open yet; its opening day was ${r.status.date}: check for a new date`);
+    if (r.status?.state === 'likely' && r.status.date && r.status.date < data.today) add('info', r, 'opening', `shown as probably open since ${r.status.date}, with no live status to confirm it`);
     // A report gone stale at a resort that's open.
     if (r.status?.state === 'open' && rep && !current && (rep.updated || rep.staleSince)) add('info', r, 'stale', `open, but its latest report is from ${String(rep.staleSince ?? rep.updated).slice(0, 16)}`);
     // The forecast stays within the sources it blends.

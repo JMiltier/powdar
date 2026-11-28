@@ -9,7 +9,7 @@ import { ensembleUrl, summarizeEnsemble } from './ensemble.js';
 import { parseSnotel, snotelUrl, stationSeason, waterYear } from './snotel.js';
 import { LIFT_SOURCES, summarizeLifts } from './lifts.js';
 import { liftsDue } from './lift-hours.js';
-import { VAIL_SITES, snowPage, liftPage, parseVailSnow, parseVailTerrain } from './vail.js';
+import { VAIL_SITES, snowPage, liftPage, parseVailSnow, parseVailTerrain, parseVailOpeningDay } from './vail.js';
 import { mtnpowderUrl, parseMtnPowderSnow } from './mtnpowder.js';
 import { powdrSnowUrl, parsePowdrSnow } from './powdr.js';
 import { ALTA_PAGE, MTROSE_PAGE, SUGARBOWL_PAGE, parseAltaSnow, parseMtRoseSnow, parseSugarBowlSnow } from './pages.js';
@@ -1004,6 +1004,15 @@ export async function buildReport({ region: R = REGIONS.CO, fetch: fetchFn = fet
     } catch (err) {
       log(`Snow report failed for ${id}: ${err.message}`);
     }
+    // Not open yet: its homepage, for a moved opening day (parseVailOpeningDay).
+    let opening = null;
+    if (prevResorts[id]?.status?.state !== 'open') {
+      try {
+        opening = parseVailOpeningDay(await getText(fetchFn, `${site}/`, { backoff }), season);
+      } catch (err) {
+        log(`Homepage failed for ${id}: ${err.message}`);
+      }
+    }
     const prev = prevLifts[id];
     if (liftsDue(R.hours ?? 'CO', now, prev?.checked)) {
       try {
@@ -1013,7 +1022,7 @@ export async function buildReport({ region: R = REGIONS.CO, fetch: fetchFn = fet
         log(`Lift status failed for ${id}: ${err.message}`);
       }
     } else if (prev?.runs) terrain = prev;
-    return [id, { snow, terrain }];
+    return [id, { snow, terrain, opening }];
   }).then((rows) => rows));
   for (const [id, v] of Object.entries(vail)) if (v.terrain) liftsById[id] = v.terrain;
   // The most lifts seen running today (live feeds read 0 once lifts close for the night, while
@@ -1187,7 +1196,8 @@ export async function buildReport({ region: R = REGIONS.CO, fetch: fetchFn = fet
       : { live, isOpen: false, open: inSeason(p.open, season), close: inSeason(p.close, season), when: p.when, opened: p.opened, reopen: p.reopen, note: p.note };
     // Vail's pages say what's open but not their season dates: keep the announced ones. (And a resort
     // whose own page has gone quiet keeps its announced status: Wolf Creek's, reopening after a closure.)
-    if (c?.vail || c?.own) Object.assign(facts, { open: inSeason(p.open, season), close: inSeason(p.close, season), when: p.when, opened: p.opened, reopen: p.reopen });
+    // (A Vail Resorts mountain that has moved its opening day says so on its homepage: that date wins.)
+    if (c?.vail || c?.own) Object.assign(facts, { open: inSeason((c?.vail && vail[r.id]?.opening) || p.open, season), close: inSeason(p.close, season), when: p.when, opened: p.opened, reopen: p.reopen });
     // A report from a closed resort is usually last season's leftovers.
     // (Vail Resorts' own reports are current even before opening day: keep those.)
     const report = live && (c.isOpen || c.vail || c.own) ? saneReport(freshSnow(withLiveLifts(sameReport(c.report, prevResorts[r.id]?.report, now), liftsById[r.id]), now), c.isOpen) : null;
