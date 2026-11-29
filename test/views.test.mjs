@@ -51,3 +51,18 @@ test("views: a resort that posted at 5 AM has last night in its days before 7 AM
   const r = { report: { new24: 4, new48: 4, new7d: 5, updated: '2026-11-28T05:47:21-07:00' }, snowLog: [{ date: '2026-11-25', snow: 0 }, { date: '2026-11-26', snow: 0 }, { date: '2026-11-27', snow: 4 }], forecast: { past: [{ asOf: Date.parse('2026-11-27T14:00:00Z'), h24: 0, h72: 0, h168: 0 }] } };
   assert.equal(pastTotal(r, 3, early).v, 4);
 });
+
+test('views: snow after the morning report counts in +3d and +7d until the next report (Colorado, Nov 28)', async () => {
+  const { ahead, forwardStart } = await import('../public/views.js');
+  // 12:30 AM Nov 29; the last report 7 AM Nov 28; 8″ fell through the day; the forecast from here on, 0″.
+  const now = Date.parse('2026-11-29T07:30:00Z');
+  const from = Date.parse('2026-11-28T07:00:00Z');
+  const v = Array.from({ length: 48 }, (_, i) => { const t = from + i * 3_600_000; return t >= Date.parse('2026-11-28T14:00:00Z') && t < Date.parse('2026-11-29T06:00:00Z') ? 0.5 : 0; }); // (7 AM to 11 PM)
+  const r = { report: { new24: 4, updated: '2026-11-28T06:47:00-07:00' }, forecast: { next72: 0, next72Range: [0, 0], next7: 3, next7Range: [2, 5], hourly: { from, v } } };
+  const ctx = { today: '2026-11-29', tz: 'America/Denver', now, generated: '2026-11-29T07:05:00Z' };
+  assert.equal(new Date(forwardStart(r, ctx)).toISOString(), '2026-11-28T13:47:00.000Z'); // (the report's time: its −1d runs to then)
+  const a = ahead(r, ctx);
+  assert.equal(a.n72, 8); // the day's 8″, nowhere else on the map (6:47–7 AM: none in this storm)
+  assert.equal(a.n7, 3 + 8); // (+7d: the build's days from midnight, plus 7 AM–midnight's 8″)
+  assert.equal(a.since, 8);
+});

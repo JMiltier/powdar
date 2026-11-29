@@ -132,3 +132,63 @@ export function pastTotal(r, n, ctx) {
 
 // All three at once: { d1, d3, d7 }, each { v, est }.
 export const pastViews = (r, ctx) => ({ d1: last24(r, ctx), d3: pastTotal(r, 3, ctx), d7: pastTotal(r, 7, ctx) });
+
+// ---------- The forward views (+3d, +7d), meeting the past ones with no gap ----------
+// The past views end at a resort's latest report (or this morning's report time where it has none
+// current); the forward ones start there. Snow that has fallen since, which no report covers yet, is in
+// +3d and +7d (an estimate, from the forecasts' hour-by-hour), until the next report takes it into −1d.
+// (Before, +3d began at the current hour: a storm that fell after the morning's reports and was over by
+// evening showed nowhere on the map. Colorado, Nov 28, 2026: 7–8″ at A-Basin and Loveland.)
+const round1 = (v) => Math.round(v * 10) / 10;
+// Midnight starting a day ('YYYY-MM-DD') in a time zone, as ms.
+function zoneMidnight(ymd, tz) {
+  const noon = Date.parse(`${ymd}T12:00:00Z`);
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date(noon)).map((x) => [x.type, x.value]));
+  const dayShift = `${p.year}-${p.month}-${p.day}` === ymd ? 0 : (`${p.year}-${p.month}-${p.day}` < ymd ? -1 : 1);
+  return noon - ((Number(p.hour) + dayShift * 24) * 60 + Number(p.minute)) * 60_000;
+}
+// The forecasts' snow between two moments, from the build's hour by hour (−24 h … +24 h around it),
+// signed: from a later moment back to an earlier one counts negative.
+function hourlyBetween(r, a, b) {
+  const h = r.forecast?.hourly;
+  if (!h || a === b) return 0;
+  const [lo, hi, sign] = a < b ? [a, b, 1] : [b, a, -1];
+  let s = 0;
+  h.v.forEach((v, i) => {
+    const t0 = h.from + i * HOUR;
+    const o = Math.min(hi, t0 + HOUR) - Math.max(lo, t0);
+    if (o > 0 && v) s += (v * o) / HOUR;
+  });
+  return sign * s;
+}
+// Where the forward views start: the resort's latest report while it's current (its −1d runs to just
+// then, before 7 AM or after), otherwise this morning's report time (never after now). Exactly where the
+// past ends, so no hour falls between them.
+export function forwardStart(r, ctx) {
+  const t = reportCurrent(r, ctx) && r.report?.updated ? isoMs(r.report.updated) : null;
+  return Math.min(ctx.now, Number.isFinite(t) ? t : reportAnchor(ctx));
+}
+// +3d and +7d as shown: the build's totals (its next 72 hours from its own hour, its next 7 days by
+// calendar day from its date) moved to start at forwardStart. ctx.generated: when the data was built.
+// → { n72, n72Range, n7, n7Range, since } (since: the part already fallen), or null.
+export function ahead(r, ctx) {
+  const f = r.forecast;
+  if (!f) return null;
+  const b = f.build ?? f;
+  const start = forwardStart(r, ctx);
+  const add72 = ctx.generated ? hourlyBetween(r, start, Date.parse(ctx.generated) - HOUR) : 0;
+  const add7 = hourlyBetween(r, start, zoneMidnight(ctx.today, ctx.tz));
+  const shift = (v, d) => (v == null ? null : round1(Math.max(0, v + d)));
+  const n72 = shift(b.next72, add72);
+  // (A week holds its first three days: each total is the middle of several forecasts, and middles
+  // don't add up exactly, so +7d is never shown under +3d. Homewood, Nov 29, 2026: 6.1″ and 5.7″.)
+  const n7 = b.next7 == null ? null : Math.max(shift(b.next7, add7), n72 ?? 0);
+  return {
+    n72,
+    n72Range: b.next72Range ? b.next72Range.map((v) => shift(v, add72)) : null,
+    n7,
+    n7Range: b.next7Range ? b.next7Range.map((v, i) => Math.max(shift(v, add7), i ? (n72 ?? 0) : 0)) : null,
+    since: round1(Math.max(0, hourlyBetween(r, start, ctx.now))),
+  };
+}

@@ -705,6 +705,20 @@ const last24 = (r) => V.last24(r, viewCtx());
 const pastSnow = (r, n) => V.pastSnow(r, n, viewCtx());
 const past72 = (r) => V.pastTotal(r, 3, viewCtx());
 const past7 = (r) => V.pastTotal(r, 7, viewCtx());
+// +3d and +7d start where the past views end (public/views.js ahead): what's fallen since the resort's
+// latest report counts in them until the next report takes it into −1d. Applied to an area's data
+// when it loads, and again as the time crosses a report time; the build's own totals kept in .build.
+function applyAhead(d) {
+  if (!d?.resorts) return;
+  const ctx = { today: d.today, tz: d.tz ?? 'America/Denver', now: Date.now(), generated: d.generated };
+  for (const r of d.resorts) {
+    const f = r.forecast;
+    if (!f) continue;
+    f.build ??= { next72: f.next72, next72Range: f.next72Range, next7: f.next7, next7Range: f.next7Range };
+    const a = V.ahead(r, ctx);
+    Object.assign(f, { next72: a.n72, next72Range: a.n72Range, next7: a.n7, next7Range: a.n7Range, since: a.since });
+  }
+}
 
 // Snow on the way down now and since the resort's report, from the forecasts' hour-by-hour estimate
 // (the build's, read at this moment, so it holds between updates): a resort's report comes once a
@@ -726,8 +740,7 @@ const snowingNow = (r) => (modelSnowBetween(r, Date.now() - HOUR_MS, Date.now() 
 // More since this morning's report (the resort's, or 7 AM where it has none current): half an inch or
 // more by the forecasts, once it's an hour on.
 function sinceReport(r) {
-  const own = reportCurrent(r) && r.report.updated ? isoMs(/^\d{4}-\d{2}-\d{2}$/.test(r.report.updated) ? `${r.report.updated}T14:00:00Z` : r.report.updated) : null;
-  const t = Number.isFinite(own) ? own : reportAnchor();
+  const t = V.forwardStart(r, viewCtx()); // (where −1d ends and +3d begins)
   if (Date.now() - t < HOUR_MS) return null;
   const s = modelSnowBetween(r, t, Date.now());
   return s != null && s >= 0.5 ? { v: s, at: t } : null;
@@ -973,7 +986,7 @@ function renderDetail(r) {
   const top = `
     <div class="stats">
       ${stat(inches(new24), new24Label, esc(snowNowText(r)))}
-      ${stat(inches(f?.next72), 'next 3 days', rangeText(f?.next72Range))}
+      ${stat(inches(f?.next72), 'next 3 days', [rangeText(f?.next72Range), f?.since >= 0.5 ? `incl. ${inches(Math.max(1, Math.round(f.since)))} fallen since ${esc(clock(V.forwardStart(r, viewCtx())))} (est.)` : ''].filter(Boolean).join('<br>'))}
       ${stat(inches(f?.next7), 'next 7 days', rangeText(f?.next7Range))}
     </div>
     ${surfaceLine(r)}
@@ -2487,9 +2500,10 @@ async function load() {
     if (!res.ok) throw new Error(res.status);
     const data = await res.json();
     if (code !== state.code) return; // switched states while this was loading
+    write(`${STORE.data}:${code}`, data); // (as built: what's shown is worked out from it on load)
     state.data = data;
+    applyAhead(state.data);
     state.loadedAt = Date.now();
-    write(`${STORE.data}:${code}`, state.data);
     // (How old the data is already shows as "Updated … ago" under the headline.)
     showNotice(code === 'CO' && !state.data.sources.coloradoSki ? 'Live open status is unavailable right now. Showing forecasts only.' : null);
   } catch {
@@ -2497,6 +2511,7 @@ async function load() {
     const saved = read(`${STORE.data}:${code}`, null);
     if (saved) {
       state.data = saved;
+      applyAhead(state.data);
       showNotice(`You're offline. Showing data from ${timeAgo(saved.generated)}.`);
     } else {
       showNotice("Couldn't load snow data. Check your connection, then tap the refresh arrow to retry.");
@@ -2507,7 +2522,7 @@ async function load() {
   hintWest();
   // (Then any report posted since the build, straight from the source.)
   const shown = state.data;
-  if (code === 'CO') liveCsc(shown).then((changed) => { if (changed && state.data === shown) render(); });
+  if (code === 'CO') liveCsc(shown).then((changed) => { if (changed && state.data === shown) { applyAhead(shown); render(); } });
   // (The spin shows for at least a moment, so a quick refresh still reads as one.)
   setTimeout(() => document.body.classList.remove('refreshing'), 500);
 }
@@ -2518,6 +2533,9 @@ setInterval(() => {
   const t = $('.when-text');
   if (t) t.textContent = timeAgo(state.data.generated);
   $('.when')?.classList.toggle('stale', buildStale(state.data));
+  // (Past a report time the forward views' start moves: work them out again.)
+  const hour = Math.floor(Date.now() / 3_600_000);
+  if (hour !== state.aheadHour) { state.aheadHour = hour; applyAhead(state.data); render(); }
 }, 60_000);
 
 // Where the list's numbers come from, for the area showing (at the bottom of the list).
@@ -2530,7 +2548,8 @@ const AREA_SOURCES = {
 };
 function footText() {
   const snowpack = state.data?.resorts?.some((r) => r.station);
-  return `−1d, −3d, −7d: the 24 hours, 3 days and week to this morning’s snow reports (about 7 AM), each holding the one before; the resort’s own report where it has a current one, otherwise the weather models’ estimate of the same hours (est.).
+  return `−1d, −3d, −7d: the 24 hours, 3 days and week to each resort’s latest snow report (this morning’s, about 5–7 AM), each holding the one before; the resort’s own report where it has a current one, otherwise the weather models’ estimate of the same hours (est.).
+    +3d, +7d: from that report on: what has fallen since (estimated, until the next report counts it in −1d) and what’s forecast, so no snow falls between the two.
     On a resort’s page, “snowing now” and “+N″ since” the report: the forecasts’ estimate of what’s fallen since.
     Forecast: a blend of the National Weather Service and five weather models (European, American GFS/HRRR, Canadian,
     NOAA’s National Blend and the UK Met Office), run for each resort’s mid-mountain elevation; days 8–14 from about 100
@@ -2551,7 +2570,8 @@ function areaSummaries() {
   const m = METRICS[state.metric];
   const out = [];
   for (const a of AREAS) {
-    const d = a.code === state.code ? state.data : areaData.get(a.code) ?? read(`${STORE.data}:${a.code}`, null);
+    let d = a.code === state.code ? state.data : areaData.get(a.code);
+    if (!d) { d = read(`${STORE.data}:${a.code}`, null); if (d) { applyAhead(d); areaData.set(a.code, d); } }
     if (!d?.resorts) continue;
     const open = d.resorts.filter((r) => r.status?.state === 'open').length;
     if (m.kind === 'dates') {
@@ -2614,6 +2634,7 @@ function openWest() {
     areaAsked.add(a.code);
     fetch(`${dataUrl(a.code)}?t=${Math.floor(Date.now() / 600000)}`).then((res) => (res.ok ? res.json() : null)).then((d) => {
       if (!d) return;
+      applyAhead(d);
       areaData.set(a.code, d);
       if (!$('#west').hidden) render();
     }).catch(() => {});

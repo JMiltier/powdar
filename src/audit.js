@@ -6,7 +6,7 @@
 //         with its neighbors; a big change between updates with nothing new to explain it);
 //   info: worth knowing (a report gone stale).
 // The app's numbers come from public/views.js, the same code the app runs.
-import { pastViews, reportCurrent, pastSnow, ownFits } from '../public/views.js';
+import { pastViews, reportCurrent, pastSnow, ownFits, ahead } from '../public/views.js';
 
 const km = ([a1, o1], [a2, o2]) => {
   const rad = Math.PI / 180;
@@ -52,7 +52,8 @@ export function auditArea(data, prev = null, now = Date.now()) {
       const two = days.slice(-2);
       if (rep.new48 != null && two.every((d) => !d.est && d.snow != null)) {
         const sum2 = two[0].snow + two[1].snow;
-        if (Math.abs(sum2 - rep.new48) > Math.max(1.5, 0.25 * rep.new48)) add('warn', r, 'own-totals', `its last two days add up to ${r1(sum2)}″; its own 48 hours say ${rep.new48}″`);
+        // (A note: −3d is held between the resort's own 48 hours and 7 days, so this can't reach the map.)
+        if (Math.abs(sum2 - rep.new48) > Math.max(1.5, 0.25 * rep.new48)) add('info', r, 'own-totals', `its last two days add up to ${r1(sum2)}″; its own 48 hours say ${rep.new48}″`);
       }
     }
     // An opening day that has passed without the resort opening: its date has likely moved (Beaver
@@ -70,6 +71,9 @@ export function auditArea(data, prev = null, now = Date.now()) {
       if (n72 > hi + 0.15) add('error', r, 'forecast', `next 72 hours ${n72}″, above every source (highest ${hi}″)`);
       if (n72 < lo - 0.15) add('error', r, 'forecast', `next 72 hours ${n72}″, below every source (lowest ${lo}″)`);
     }
+    // +3d within +7d, as shown (starting at the resort's latest report: public/views.js ahead).
+    const fw = ahead(r, { ...ctx, generated: data.generated });
+    if (fw && fw.n72 != null && fw.n7 != null && fw.n72 > fw.n7 + 0.2) add('error', r, 'nest', `+3d ${fw.n72}″ is more than +7d ${fw.n7}″`);
     if ((r.forecast?.correction?.factor ?? 1) >= 1.6 || (r.forecast?.correction?.factor ?? 1) <= 0.7) add('info', r, 'correction', `its models are scaled ×${r.forecast.correction.factor}`);
     // Far out of line with nearby resorts' own reports (within 30 km, all current).
     if (current && rep.new24 != null) {
