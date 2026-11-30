@@ -71,9 +71,10 @@ export function auditArea(data, prev = null, now = Date.now()) {
       if (n72 > hi + 0.15) add('error', r, 'forecast', `next 72 hours ${n72}″, above every source (highest ${hi}″)`);
       if (n72 < lo - 0.15) add('error', r, 'forecast', `next 72 hours ${n72}″, below every source (lowest ${lo}″)`);
     }
-    // +3d within +7d, as shown (starting at the resort's latest report: public/views.js ahead).
+    // +1d within +3d, as shown, and +1d starting where −1d ends (public/views.js ahead, forwardStart).
     const fw = ahead(r, { ...ctx, generated: data.generated });
-    if (fw && fw.n72 != null && fw.n7 != null && fw.n72 > fw.n7 + 0.2) add('error', r, 'nest', `+3d ${fw.n72}″ is more than +7d ${fw.n7}″`);
+    if (fw && fw.n24 != null && fw.n72 != null && fw.n24 > fw.n72 + 0.05) add('error', r, 'nest', `+1d ${fw.n24}″ is more than +3d ${fw.n72}″`);
+    if (fw && fw.n24 == null && r.forecast?.reportDays) add('warn', r, 'forecast', 'no +1d: the forecast has no total for the next report day');
     if ((r.forecast?.correction?.factor ?? 1) >= 1.6 || (r.forecast?.correction?.factor ?? 1) <= 0.7) add('info', r, 'correction', `its models are scaled ×${r.forecast.correction.factor}`);
     // Far out of line with nearby resorts' own reports (within 30 km, all current).
     if (current && rep.new24 != null) {

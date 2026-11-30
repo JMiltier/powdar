@@ -169,26 +169,44 @@ export function forwardStart(r, ctx) {
   const t = reportCurrent(r, ctx) && r.report?.updated ? isoMs(r.report.updated) : null;
   return Math.min(ctx.now, Number.isFinite(t) ? t : reportAnchor(ctx));
 }
-// +3d and +7d as shown: the build's totals (its next 72 hours from its own hour, its next 7 days by
-// calendar day from its date) moved to start at forwardStart. ctx.generated: when the data was built.
-// → { n72, n72Range, n7, n7Range, since } (since: the part already fallen), or null.
+// Where +1d ends: the next report time, 7 AM, at least 12 hours after the start, so it's always a whole
+// report day: what the next morning's report should say. (Just after a 5:47 AM report the 7 AM an hour
+// later would make it an hour long; at midnight, before the morning's reports, it ends at 7 AM today:
+// the night the coming report will count.)
+export function nextReportTime(start, ctx) {
+  // (The latest 7 AM at or before 12 + 24 hours on: the first one at least 12 hours after the start.)
+  return reportAnchor({ tz: ctx.tz, now: start + 36 * HOUR - 1 });
+}
+// +1d and +3d as shown: from forwardStart (what has fallen since the report, estimated, then the
+// forecast) to the next report time, and on through the two report days after it. Each report day is
+// the build's middle of the sources' totals for it (forecast.reportDays); the edge from the resort's own
+// report time to the day's 7 AM start comes from the hour by hour.
+// → { n24, n24Range, n72, n72Range, since, until (the next report time, ms) }, or null.
 export function ahead(r, ctx) {
   const f = r.forecast;
   if (!f) return null;
-  const b = f.build ?? f;
   const start = forwardStart(r, ctx);
-  const add72 = ctx.generated ? hourlyBetween(r, start, Date.parse(ctx.generated) - HOUR) : 0;
-  const add7 = hourlyBetween(r, start, zoneMidnight(ctx.today, ctx.tz));
-  const shift = (v, d) => (v == null ? null : round1(Math.max(0, v + d)));
-  const n72 = shift(b.next72, add72);
-  // (A week holds its first three days: each total is the middle of several forecasts, and middles
-  // don't add up exactly, so +7d is never shown under +3d. Homewood, Nov 29, 2026: 6.1″ and 5.7″.)
-  const n7 = b.next7 == null ? null : Math.max(shift(b.next7, add7), n72 ?? 0);
+  const until = nextReportTime(start, ctx);
+  const since = round1(Math.max(0, hourlyBetween(r, start, ctx.now)));
+  const day = (from) => f.reportDays?.find((d) => Math.abs(d.from - from) < HOUR && d.mid != null) ?? null;
+  const first = day(until - 24 * HOUR);
+  if (!first) {
+    // (Data from before report days: the build's next 72 hours, moved to start at forwardStart.)
+    const add72 = ctx.generated ? hourlyBetween(r, start, Date.parse(ctx.generated) - HOUR) : 0;
+    const n72 = f.next72 == null ? null : round1(Math.max(0, f.next72 + add72));
+    return { n24: null, n24Range: null, n72, n72Range: f.next72Range ? f.next72Range.map((v) => round1(Math.max(0, v + add72))) : null, since, until };
+  }
+  const edge = hourlyBetween(r, start, until - 24 * HOUR); // (start before the day's 7 AM: add; after: take off)
+  const later = [day(until), day(until + 24 * HOUR)];
+  const at = (k) => round1(Math.max(0, first[k] + edge));
+  const n24 = at('mid');
+  const sum3 = (k) => (later.every(Boolean) ? round1(Math.max(at(k), at(k) + later[0][k] + later[1][k])) : null);
   return {
-    n72,
-    n72Range: b.next72Range ? b.next72Range.map((v) => shift(v, add72)) : null,
-    n7,
-    n7Range: b.next7Range ? b.next7Range.map((v, i) => Math.max(shift(v, add7), i ? (n72 ?? 0) : 0)) : null,
-    since: round1(Math.max(0, hourlyBetween(r, start, ctx.now))),
+    n24,
+    n24Range: [at('lo'), at('hi')],
+    n72: sum3('mid'),
+    n72Range: later.every(Boolean) ? [sum3('lo'), sum3('hi')] : null,
+    since,
+    until,
   };
 }

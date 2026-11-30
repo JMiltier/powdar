@@ -52,17 +52,24 @@ test("views: a resort that posted at 5 AM has last night in its days before 7 AM
   assert.equal(pastTotal(r, 3, early).v, 4);
 });
 
-test('views: snow after the morning report counts in +3d and +7d until the next report (Colorado, Nov 28)', async () => {
-  const { ahead, forwardStart } = await import('../public/views.js');
-  // 12:30 AM Nov 29; the last report 7 AM Nov 28; 8″ fell through the day; the forecast from here on, 0″.
+test('views: +1d runs from the latest report to the next 7 AM, no overlap with −1d; +3d adds two more report days (Colorado, Nov 28)', async () => {
+  const { ahead, forwardStart, nextReportTime } = await import('../public/views.js');
+  // 12:30 AM Nov 29; the last report 6:47 AM Nov 28; 8″ fell 7 AM–11 PM; nothing after.
   const now = Date.parse('2026-11-29T07:30:00Z');
   const from = Date.parse('2026-11-28T07:00:00Z');
-  const v = Array.from({ length: 48 }, (_, i) => { const t = from + i * 3_600_000; return t >= Date.parse('2026-11-28T14:00:00Z') && t < Date.parse('2026-11-29T06:00:00Z') ? 0.5 : 0; }); // (7 AM to 11 PM)
-  const r = { report: { new24: 4, updated: '2026-11-28T06:47:00-07:00' }, forecast: { next72: 0, next72Range: [0, 0], next7: 3, next7Range: [2, 5], hourly: { from, v } } };
+  const v = Array.from({ length: 48 }, (_, i) => { const t = from + i * 3_600_000; return t >= Date.parse('2026-11-28T14:00:00Z') && t < Date.parse('2026-11-29T06:00:00Z') ? 0.5 : 0; });
+  const day = (iso, mid) => ({ from: Date.parse(iso), mid, lo: mid, hi: mid });
+  const reportDays = [day('2026-11-27T14:00:00Z', 0), day('2026-11-28T14:00:00Z', 8), day('2026-11-29T14:00:00Z', 1), day('2026-11-30T14:00:00Z', 2), day('2026-12-01T14:00:00Z', 0)];
+  const r = { report: { new24: 4, updated: '2026-11-28T06:47:00-07:00' }, forecast: { hourly: { from, v }, reportDays } };
   const ctx = { today: '2026-11-29', tz: 'America/Denver', now, generated: '2026-11-29T07:05:00Z' };
-  assert.equal(new Date(forwardStart(r, ctx)).toISOString(), '2026-11-28T13:47:00.000Z'); // (the report's time: its −1d runs to then)
+  assert.equal(new Date(forwardStart(r, ctx)).toISOString(), '2026-11-28T13:47:00.000Z'); // (where −1d ends)
+  assert.equal(new Date(nextReportTime(forwardStart(r, ctx), ctx)).toISOString(), '2026-11-29T14:00:00.000Z'); // (7 AM today)
   const a = ahead(r, ctx);
-  assert.equal(a.n72, 8); // the day's 8″, nowhere else on the map (6:47–7 AM: none in this storm)
-  assert.equal(a.n7, 3 + 8); // (+7d: the build's days from midnight, plus 7 AM–midnight's 8″)
+  assert.equal(a.n24, 8); // the day's 8″, in this morning's coming report
+  assert.equal(a.n72, 8 + 1 + 2);
   assert.equal(a.since, 8);
+  // Just after a 5:47 AM report, +1d is the whole day to tomorrow's 7 AM, not the hour to today's.
+  const posted = { ...r, report: { new24: 9, updated: '2026-11-29T05:47:00-07:00' } };
+  const later = { ...ctx, now: Date.parse('2026-11-29T13:00:00Z') };
+  assert.equal(new Date(ahead(posted, later).until).toISOString(), '2026-11-30T14:00:00.000Z');
 });

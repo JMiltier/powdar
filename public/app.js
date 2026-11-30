@@ -73,8 +73,12 @@ const METRICS = {
     kind: 'snow', get: (r) => past72(r).v, est: (r) => past72(r).est,
     steps: [1, 3, 6, 12], top: 'Most new snow, last 3 days',
   },
+  // What the next morning's report should say: from the resort's latest report to the next 7 AM (what's
+  // fallen since, estimated, and what's forecast); +3d, that and the two report days after it
+  // (public/views.js ahead). (The old +7d is gone: days 4–7 were too unsure to rank resorts by.)
+  next24: { kind: 'snow', get: (r) => r.forecast?.next24, range: (r) => r.forecast?.next24Range, steps: [1, 3, 6, 12], top: 'Most snow by morning' },
   next72: { kind: 'snow', get: (r) => r.forecast?.next72, range: (r) => r.forecast?.next72Range, steps: [1, 3, 6, 12], top: 'Most snow, next 3 days' },
-  next7: { kind: 'snow', get: (r) => r.forecast?.next7, range: (r) => r.forecast?.next7Range, steps: [1, 3, 6, 12], top: 'Most snow, next 7 days' },
+
   // Snowpack at the nearest SNOTEL station as a % of normal for the date.
   season: { kind: 'season', get: (r) => station(r)?.pct ?? null },
   // Base depth: the resort's own report when it gives one (usually once open), otherwise the natural
@@ -583,12 +587,12 @@ function availableMetrics() {
   // (Snowpack vs normal isn't a map view any more: it's on every resort row and page, and the overview.)
   // (No 14-day view: past a week, the forecast can tell a stormy pattern from a dry one but not the
   // inches at a resort. That signal is the "stormy pattern" note instead: see stormy().)
-  return ['past7', 'past72', 'new24', 'next72', 'next7', 'base', ...(hasDates ? ['dates'] : [])];
+  return ['past7', 'past72', 'new24', 'next24', 'next72', 'base', ...(hasDates ? ['dates'] : [])];
 }
 function syncRibbon() {
   const avail = availableMetrics();
   if (state.metric === 'depth') state.metric = 'base'; // its old name
-  if (state.metric === 'next14') state.metric = 'next7'; // (the old 14-day view)
+  if (state.metric === 'next14' || state.metric === 'next7') state.metric = 'next72'; // (the old 14- and 7-day views)
   if (!avail.includes(state.metric)) state.metric = 'new24';
   document.querySelector('[data-metric="dates"]').hidden = !avail.includes('dates');
 }
@@ -648,7 +652,7 @@ function renderHeadline() {
         ? `<strong>${above} above normal</strong> · ${below} below · top: <strong>${esc(best.name)} ${v}%</strong>`
         : 'Too early in the season to compare snowpack with normal';
     } else {
-      const quiet = { new24: 'No new snow in the last 24 hrs', next72: 'No real snow in the next 3 days', past72: 'No new snow in the last 3 days', past7: 'No new snow in the last 7 days', next7: 'No real snow in the next 7 days' };
+      const quiet = { new24: 'No new snow in the last 24 hrs', next24: 'No real snow by morning', next72: 'No real snow in the next 3 days', past72: 'No new snow in the last 3 days', past7: 'No new snow in the last 7 days' };
       text = v >= 1 ? `${m.top}: <strong>${esc(best.name)} ${inches(v)}</strong>` : quiet[state.metric];
     }
   }
@@ -680,7 +684,7 @@ function shortStatus(r) {
   if (s.state === 'done') return 'Closed';
   return 'Opens TBA';
 }
-const METRIC_LABEL = { new24: 'Most −1d', past72: 'Most −3d', past7: 'Most −7d', next72: 'Most +3d', next7: 'Most +7d', base: 'Deepest', season: 'Snowpack', dates: 'Opening' };
+const METRIC_LABEL = { new24: 'Most −1d', past72: 'Most −3d', past7: 'Most −7d', next24: 'Most +1d', next72: 'Most +3d', base: 'Deepest', season: 'Snowpack', dates: 'Opening' };
 
 function rowSub(r) {
   const s = r.status;
@@ -705,18 +709,25 @@ const last24 = (r) => V.last24(r, viewCtx());
 const pastSnow = (r, n) => V.pastSnow(r, n, viewCtx());
 const past72 = (r) => V.pastTotal(r, 3, viewCtx());
 const past7 = (r) => V.pastTotal(r, 7, viewCtx());
-// +3d and +7d start where the past views end (public/views.js ahead): what's fallen since the resort's
+// +1d and +3d start where the past views end (public/views.js ahead): what's fallen since the resort's
 // latest report counts in them until the next report takes it into −1d. Applied to an area's data
-// when it loads, and again as the time crosses a report time; the build's own totals kept in .build.
+// when it loads, and again each hour (crossing a report time moves them); the build's totals kept in .build.
+// "by 7 AM" (this morning's report still to come) or "by Mon 7 AM".
+function byMorning(f) {
+  if (!f?.until) return 'by morning';
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: areaZone(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(f.until));
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: areaZone(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  return day === today ? 'by 7 AM' : `by ${new Date(f.until).toLocaleDateString('en-US', { timeZone: areaZone(), weekday: 'short' })} 7 AM`;
+}
 function applyAhead(d) {
   if (!d?.resorts) return;
   const ctx = { today: d.today, tz: d.tz ?? 'America/Denver', now: Date.now(), generated: d.generated };
   for (const r of d.resorts) {
     const f = r.forecast;
     if (!f) continue;
-    f.build ??= { next72: f.next72, next72Range: f.next72Range, next7: f.next7, next7Range: f.next7Range };
-    const a = V.ahead(r, ctx);
-    Object.assign(f, { next72: a.n72, next72Range: a.n72Range, next7: a.n7, next7Range: a.n7Range, since: a.since });
+    f.build ??= { next72: f.next72, next72Range: f.next72Range };
+    const a = V.ahead(r, { ...ctx, generated: d.generated });
+    Object.assign(f, { next24: a.n24, next24Range: a.n24Range, next72: a.n72, next72Range: a.n72Range, since: a.since, until: a.until });
   }
 }
 
@@ -794,7 +805,7 @@ function miniDays(r) {
 
 // Each resort as a card: status, then the numbers that matter side by side (the map's current view
 // highlighted).
-const CARD_STATS = [['past72', '−3d'], ['new24', '−1d'], ['next72', '+3d'], ['next7', '+7d'], ['base', 'Base'], ['season', 'Pack\u202f%']];
+const CARD_STATS = [['past72', '−3d'], ['new24', '−1d'], ['next24', '+1d'], ['next72', '+3d'], ['base', 'Base'], ['season', 'Pack\u202f%']];
 function cardSub(r) {
   const s = r.status;
   const lifts = r.report?.lifts ?? (r.lifts?.total ? { open: r.lifts.open, total: r.lifts.total } : null);
@@ -826,12 +837,12 @@ function renderList() {
     const lifts = r.report?.lifts?.total || r.report?.lifts?.open ? r.report.lifts : r.lifts?.total ? r.lifts : null;
     const lead = ['dates', 'base'].includes(state.metric) ? 'new24' : state.metric;
     const v = valueFor(r, lead);
-    const LABEL = { new24: '24 hr', past72: 'Last 3d', past7: 'Last 7d', next72: 'Next 3d', next7: 'Next 7d', season: 'Pack' };
+    const LABEL = { new24: '24 hr', past72: 'Last 3d', past7: 'Last 7d', next24: 'By morning', next72: 'Next 3d', season: 'Pack' };
     const base = valueFor(r, 'base');
     const third = open
       ? { text: lifts ? (lifts.total ? `${lifts.open}/${lifts.total}` : `${lifts.open}`) : '–', label: 'Lifts', on: false }
       : lead === 'season'
-        ? { text: valueFor(r, 'next7').text, label: 'Next 7d', on: false }
+        ? { text: valueFor(r, 'next72').text, label: 'Next 3d', on: false }
         : { text: valueFor(r, 'season').text, label: 'Pack', on: state.metric === 'season' };
     return `
     <button type="button" class="row rrow${open ? '' : ' rrow-closed'}" data-open="${esc(r.id)}">
@@ -986,8 +997,8 @@ function renderDetail(r) {
   const top = `
     <div class="stats">
       ${stat(inches(new24), new24Label, esc(snowNowText(r)))}
-      ${stat(inches(f?.next72), 'next 3 days', [rangeText(f?.next72Range), f?.since >= 0.5 ? `incl. ${inches(Math.max(1, Math.round(f.since)))} fallen since ${esc(clock(V.forwardStart(r, viewCtx())))} (est.)` : ''].filter(Boolean).join('<br>'))}
-      ${stat(inches(f?.next7), 'next 7 days', rangeText(f?.next7Range))}
+      ${stat(inches(f?.next24), esc(byMorning(f)), [rangeText(f?.next24Range), f?.since >= 0.5 ? `incl. ${inches(Math.max(1, Math.round(f.since)))} fallen since ${esc(clock(V.forwardStart(r, viewCtx())))} (est.)` : ''].filter(Boolean).join('<br>'))}
+      ${stat(inches(f?.next72), 'next 3 days', rangeText(f?.next72Range))}
     </div>
     ${surfaceLine(r)}
     ${bars}
@@ -1150,7 +1161,7 @@ function todayStats() {
   const lifts = sum((r) => (r.status.state === 'open' ? (r.report?.lifts?.total ? r.report.lifts : r.lifts) : null));
   const runs = sum((r) => (r.status.state === 'open' ? r.report?.trails : null));
   const top = (key) => rs.map((r) => ({ r, v: METRICS[key].get(r) ?? 0 })).sort((a, b) => b.v - a.v)[0];
-  return { open, lifts, runs, fresh: top('new24'), week: top('next7') };
+  return { open, lifts, runs, fresh: top('new24'), week: top('next72') };
 }
 // ---------- Best bet ----------
 // Which open resort looks best for skiing today and tomorrow, scored from what makes a good day:
@@ -1378,8 +1389,8 @@ function highlights() {
     const best = d.resorts.map((r) => r.forecast?.next72 ?? 0).reduce((a, b) => Math.max(a, b), 0);
     out.push(`<b>Next 3 days:</b> little new snow anywhere${best >= 0.5 ? ` (at most about ${inches(best)})` : ''}.`);
   }
-  const week = top('next7', 6).filter((x) => !soon3.some((s) => s.r.id === x.r.id && s.v === x.v));
-  if (week.length) out.push(`<b>Next 7 days:</b> ${listNames(week)}.`);
+  const night = top('next24', 3).filter((x) => !soon3.some((s) => s.r.id === x.r.id && s.v === x.v));
+  if (night.length) out.push(`<b>By morning:</b> ${listNames(night)}.`);
   const today = d.today;
   const opened = d.resorts.filter((r) => r.status.state === 'open' && r.dates?.open && r.dates.open <= today && (Date.parse(today) - Date.parse(r.dates.open)) / 864e5 <= 3);
   if (opened.length) out.push(`<b>Just opened:</b> ${opened.map((r) => esc(r.name)).join(', ')}.`);
@@ -1460,7 +1471,7 @@ function overviewCard() {
         <span class="cs"><b>${t.open.length}/${state.data.resorts.length}</b><small>Open</small></span>
         <span class="cs"><b>${t.lifts[1] ? `${t.lifts[0]}` : '–'}</b><small>Lifts today</small></span>
         <span class="cs"><b class="lvl-${seasonLevel(pct)}">${pct != null ? `${pct}%` : '–'}</b><small>Snowpack</small></span>
-        <span class="cs"><b>${inches(t.week.v)}</b><small>Most +7d</small></span>
+        <span class="cs"><b>${inches(t.week.v)}</b><small>Most +3d</small></span>
       </span>
     </button>`;
 }
@@ -1480,7 +1491,7 @@ function renderOverview() {
     </div>`;
   const tile = (num, label, sub = '') => `<div class="stat"><b>${num}</b><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
   const soon = d.resorts.filter((r) => r.status.state === 'soon' && r.status.date).sort((a, b) => a.status.date.localeCompare(b.status.date)).slice(0, 4);
-  const best = d.resorts.map((r) => ({ r, v: r.forecast?.next7 ?? 0 })).sort((a, b) => b.v - a.v).slice(0, 4);
+  const best = d.resorts.map((r) => ({ r, v: r.forecast?.next72 ?? 0 })).sort((a, b) => b.v - a.v).slice(0, 4);
 
   // Statewide snowpack: the average station's snow water this season against past winters.
   const h = loadStateHistory();
@@ -1559,7 +1570,7 @@ function renderOverview() {
     <div class="season-title"><h3 class="section">Temperature, ski country <span class="section-note">${list.length} stations</span></h3>${tempViewPick()}</div>
     ${tempBlock}
     ${soon.length ? `<h3 class="section">Opening next</h3><ul class="report">${soon.map((r) => `<li><span>${esc(r.name)}</span><b>${esc(monthDay(r.status.date))}</b></li>`).join('')}</ul>` : ''}
-    <h3 class="section">Most snow, next 7 days</h3>
+    <h3 class="section">Most snow, next 3 days</h3>
     <ul class="report">${best.map(({ r, v }) => `<li><span>${esc(r.name)}</span><b>${inches(v)}</b></li>`).join('')}</ul>
     <h3 class="section">About the data</h3><ul class="notes">${notes.map((n) => `<li>${n}</li>`).join('')}<li>Open status, lifts and runs: the resorts' own reports and Colorado Ski Country USA.</li></ul>`;
 }
@@ -2549,7 +2560,7 @@ const AREA_SOURCES = {
 function footText() {
   const snowpack = state.data?.resorts?.some((r) => r.station);
   return `−1d, −3d, −7d: the 24 hours, 3 days and week to each resort’s latest snow report (this morning’s, about 5–7 AM), each holding the one before; the resort’s own report where it has a current one, otherwise the weather models’ estimate of the same hours (est.).
-    +3d, +7d: from that report on: what has fallen since (estimated, until the next report counts it in −1d) and what’s forecast, so no snow falls between the two.
+    +1d: what the next morning’s report should say: from the resort’s latest report to the next 7 AM, what has fallen since (estimated) and what’s forecast, so it never overlaps −1d. +3d: that and the two report days after it.
     On a resort’s page, “snowing now” and “+N″ since” the report: the forecasts’ estimate of what’s fallen since.
     Forecast: a blend of the National Weather Service and five weather models (European, American GFS/HRRR, Canadian,
     NOAA’s National Blend and the UK Met Office), run for each resort’s mid-mountain elevation; days 8–14 from about 100

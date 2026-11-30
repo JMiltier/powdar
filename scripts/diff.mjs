@@ -1,6 +1,6 @@
 // What a change would do to the numbers people see, before it ships: the local build (public/data)
 // against the live site, or against a saved build (BASE=<folder of co.json, ut.json…>), every resort,
-// every view (−7d, −3d, −1d, +3d, +7d, base), biggest changes first. MIN=2: only changes of 2″ or more.
+// every view (−7d, −3d, −1d, +1d, +3d, base), biggest changes first. MIN=2: only changes of 2″ or more.
 // To see a code change alone, build the old and new code from the same downloads:
 //   git stash; FETCH_CACHE=/tmp/fc npm run build; cp -r public/data /tmp/before
 //   git stash pop; FETCH_CACHE=/tmp/fc npm run build; BASE=/tmp/before node scripts/diff.mjs
@@ -21,7 +21,7 @@ const views = (d, r, fn = pastViews, mod = NEW) => {
   const ctx = { today: d.today, tz: d.tz ?? 'America/Denver', now, generated: d.generated };
   const v = fn(r, ctx);
   const fw = mod.ahead ? mod.ahead(r, ctx) : null; // (+3d, +7d as shown, where the display code works them out)
-  return { '−7d': v.d7.v, '−3d': v.d3.v, '−1d': v.d1.v, '+3d': fw?.n72 ?? r.forecast?.next72 ?? null, '+7d': fw?.n7 ?? r.forecast?.next7 ?? null, base: r.report?.depth ?? null, status: r.status?.label ?? null };
+  return { '−7d': v.d7.v, '−3d': v.d3.v, '−1d': v.d1.v, '+1d': fw?.n24 ?? null, '+3d': fw?.n72 ?? r.forecast?.next72 ?? null, base: r.report?.depth ?? null, status: r.status?.label ?? null };
 };
 const rows = [];
 for (const a of areas) {

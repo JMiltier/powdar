@@ -46,7 +46,7 @@ const localHour = (ms) => Number(new Intl.DateTimeFormat('en-US', { timeZone: TZ
 // before `ms`: the estimates are reckoned to it too, so every number on the map covers the same hours.
 export const REPORT_HOUR = 7;
 // How forecasts are made: published ones made another way are remade, not reused (scripts/build.mjs).
-export const FORECAST_METHOD = 2; // 2: the cautious correction, NOAA's Blend unscaled, the scorecard's weights
+export const FORECAST_METHOD = 3; // 2: the cautious correction, NOAA's Blend unscaled, the scorecard's weights; 3: report days (+1d, +3d)
 export function reportAnchor(ms) {
   let t = Math.floor(ms / 3_600_000) * 3_600_000;
   for (let i = 0; i < 26 && localHour(t) !== REPORT_HOUR; i++) t -= 3_600_000;
@@ -204,6 +204,7 @@ export function blendForecast({ sources, nws, periods, ens = null, weights = nul
   const nowMs = now.getTime();
   const anchor = reportAnchor(nowMs);
   const anchors = [anchor, anchor + 24 * HOUR];
+  const reportStarts = [-1, 0, 1, 2, 3].map((k) => anchor + k * 24 * HOUR);
 
   const per = usable.map(({ id, hours }) => {
     const snow = new Map(dates.map((d) => [d, 0]));
@@ -233,8 +234,11 @@ export function blendForecast({ sources, nws, periods, ens = null, weights = nul
     // The 24 hours, 3 days and week to this morning's report time, and to tomorrow's (so a forecast
     // reused for an hour or two past 7 AM still has the right one).
     const win = (a, h) => hours.reduce((sum, x) => (x.t >= a - h * HOUR && x.t < a ? sum + x.v : sum), 0);
+    // The report days around now (7 AM to 7 AM): yesterday's, today's and the three after, for +1d
+    // and +3d (public/views.js ahead).
+    const rdays = reportStarts.map((from) => win(from + 24 * HOUR, 24));
     const spans = anchors.map((a) => ({ a, h24: win(a, 24), h72: win(a, 72), h168: win(a, 168) }));
-    return { id, snow, water, next72, past24, spans, before, lastT, firstT, hasWater, coversPast: firstT <= nowMs - 23 * HOUR };
+    return { id, snow, water, next72, past24, spans, rdays, before, lastT, firstT, hasWater, coversPast: firstT <= nowMs - 23 * HOUR };
   });
 
   const pick = (filter, value) => spread(per.filter(filter).map(value));
@@ -274,6 +278,12 @@ export function blendForecast({ sources, nws, periods, ens = null, weights = nul
   // The estimates for the −1d, −3d and −7d views: snow in the 24 hours, 3 days and week to a morning's
   // report time (the same hours the resorts' reports cover, so the views nest: −1d ≤ −3d ≤ −7d), from
   // the forecasts that reach back that far (the models; NWS doesn't look back). One per anchor.
+  // Each report day's snow: the middle of the sources' own totals for it (those covering the whole day),
+  // leaning toward the ones with the better record here for today's and the next two (weights).
+  const reportDays = reportStarts.map((from, k) => {
+    const s = picked((p) => p.firstT <= from + HOUR && p.lastT >= from + 23 * HOUR, (p) => p.rdays[k], k >= 1 && k <= 3 ? weights?.[k - 1] ?? null : null);
+    return s ? { from, mid: s.mid, lo: s.lo, hi: s.hi } : { from, mid: null, lo: null, hi: null };
+  });
   const past = anchors.map((a, k) => {
     const span = (key, h) => pick((p) => p.firstT <= a - (h - 1) * HOUR && p.lastT >= a - HOUR, (p) => p.spans[k][key])?.mid ?? null;
     return { asOf: a, h24: span('h24', 24), h72: span('h72', 72), h168: span('h168', 168) };
@@ -316,6 +326,7 @@ export function blendForecast({ sources, nws, periods, ens = null, weights = nul
     hourly,
     past24: p24?.mid ?? null,
     past,
+    reportDays,
     // Each source's own next 72 hours (as blended: the models with this resort's correction), for the
     // audit's check that the blend stays within them (src/audit.js) and the resort page.
     next72By: Object.fromEntries(per.filter((p) => p.lastT >= nowMs + 66 * HOUR).map((p) => [p.id, round1(p.next72)])),
