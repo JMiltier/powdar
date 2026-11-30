@@ -1246,3 +1246,21 @@ body.west-open #filter-btn { display: none; }
 .stormy-chip { padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, #6a3fc1 14%, transparent); }
 :root[data-theme="dark"] .stormy-chip { background: color-mix(in srgb, #b69cff 18%, transparent); }
 #stormy { font-size: 0.72rem; flex: none; }
+
+/* The trail map: a resort's runs and lifts, open ones bold (app.js trailMap). A swipe over it scrolls
+   the page until it's pinched in; then it pans. */
+.trail-map { height: 260px; margin: 2px 0 6px; border-radius: 14px; overflow: hidden; background: var(--line); touch-action: pan-y; }
+.trail-map.zoomed { touch-action: none; }
+.trail-map .leaflet-tile-pane { opacity: 0.75; }
+.trail-key { margin: 0 2px 12px; font-size: 0.75rem; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.trail-key .tk { display: inline-block; width: 16px; height: 0; border-top: 4px solid var(--text); border-radius: 2px; }
+.trail-key .tk-closed { border-top-width: 2px; opacity: 0.35; }
+.trail-key .tk-lift { border-top: 3px solid #d43a3a; }
+:root[data-theme="dark"] .trail-key .tk-lift { border-top-color: #ff6b6b; }
+:root[data-theme="dark"] .trail-key .lv-black, :root[data-theme="dark"] .trail-key .lv-double { background: #dfe5ec; }
+:root[data-theme="dark"] .trail-key .lv-double { box-shadow: 6px -6px 0 #dfe5ec; }
+.trail-key .tk-lv { display: inline-block; width: 9px; height: 9px; border-radius: 2px; }
+.trail-key .lv-green { background: #1f9d55; border-radius: 50%; }
+.trail-key .lv-blue { background: #2f6fde; }
+.trail-key .lv-black { background: var(--text); transform: rotate(45deg) scale(0.85); }
+.trail-key .lv-double { background: var(--text); transform: rotate(45deg) scale(0.85); box-shadow: 6px -6px 0 var(--text); margin-right: 6px; }

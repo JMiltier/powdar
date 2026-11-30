@@ -73,3 +73,16 @@ test('views: +1d runs from the latest report to the next 7 AM, no overlap with â
   const later = { ...ctx, now: Date.parse('2026-11-29T13:00:00Z') };
   assert.equal(new Date(ahead(posted, later).until).toISOString(), '2026-11-30T14:00:00.000Z');
 });
+
+test('trail map names: lift words and punctuation aside; a run part lights only that part', async () => {
+  const { nameParts, isOpenName } = await import('../public/views.js');
+  const open = ['Montezuma Express', 'Ramshorn - Lower', "Ina's Way", 'River Run Gondola'].map(nameParts);
+  assert.ok(isOpenName('Montezuma Express Lift', open));
+  assert.ok(isOpenName('Lower Ramshorn', open));
+  assert.ok(!isOpenName('Upper Ramshorn', open));
+  assert.ok(isOpenName('Ramshorn', open)); // (the run as one line on the map: open where part of it is)
+  assert.ok(isOpenName('Inas Way', open));
+  assert.ok(isOpenName('River Run Gondola', open));
+  assert.ok(!isOpenName('Schoolmarm', open));
+  assert.ok(!isOpenName(null, open));
+});

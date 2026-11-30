@@ -210,3 +210,21 @@ export function ahead(r, ctx) {
     until,
   };
 }
+
+// ---------- Trail map names ----------
+// A run or lift on the trail map (OpenStreetMap's name) against the resort's list of open ones (its
+// own names): compared loosely, case, punctuation and lift words aside ("Montezuma Express Lift" =
+// "Montezuma Express"); a run's part ("Lower", "Upper") kept apart, so only that part lights up.
+const PART = /\b(upper|lower|middle|mid|top|bottom)\b/g;
+const looseName = (s) => String(s ?? '').toLowerCase().replace(/&/g, 'and').replace(/['’.]/g, '').replace(/[^a-z0-9]+/g, ' ')
+  .replace(/\b(lift|chair|chairlift|express|quad|triple|double|six|high speed|the)\b/g, ' ').replace(/\s+/g, ' ').trim();
+export function nameParts(s) {
+  const n = looseName(s);
+  const part = (n.match(PART) ?? [])[0] ?? null;
+  return { base: n.replace(PART, ' ').replace(/\s+/g, ' ').trim(), part };
+}
+export function isOpenName(name, open) {
+  if (!name) return false;
+  const a = nameParts(name);
+  return open.some((b) => b.base === a.base && (!a.part || !b.part || a.part === b.part));
+}

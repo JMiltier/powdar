@@ -949,17 +949,14 @@ function renderDetail(r) {
   const runRow = (x) => `<li class="run"><i class="run-lvl" role="img" aria-label="${LEVEL_WORDS[x.level] ?? 'Difficulty not given'}" title="${LEVEL_WORDS[x.level] ?? ''}">${levelIcon(x.level)}</i><span>${esc(x.name)}</span>${x.groomed ? '<small>groomed</small>' : ''}</li>`;
   const runRows = sortedRuns.map((x, i) => `${areas.length > 1 && (i === 0 || sortedRuns[i - 1].area !== x.area) ? `<li class="run-area">${esc(x.area ?? 'Other')}</li>` : ''}${runRow(x)}`).join('');
   const runsOpen = runList.length ? `<details class="more-lifts open-runs"><summary>${runList.length} open run${runList.length === 1 ? '' : 's'}</summary><ul class="lifts runs">${runRows}</ul></details>` : '';
-  const report = rep ? `
-    <h3 class="section">Open terrain</h3>
-    ${meter('Lifts', rep.lifts?.open ?? 0, rep.lifts?.total)}
-    ${meter('Runs', rep.trails?.open ?? 0, rep.trails?.total)}
-    ${runsOpen}
+  // The snow report's numbers, on their own (the terrain is with the trail map, below).
+  const report = rep && (rep.depth != null || rep.new24 != null || rep.new48 != null || rep.staleSince || rep.seasonTotal != null || rep.surface) ? `
+    <h3 class="section">Snow report</h3>
     <ul class="report">
       ${rep.depth != null ? `<li><span>Base depth</span><b>${depth(rep.depth)}</b></li>` : ''}
       ${rep.staleSince || rep.new24 != null || rep.new48 != null ? `<li><span>Reported new snow</span><b>${rep.staleSince ? `no report since ${esc(monthDay(String(rep.staleSince).slice(0, 10)))}` : [rep.new24 != null ? `${inches(rep.new24)} 24 hr` : '', rep.new48 != null ? `${inches(rep.new48)} 48 hr` : '', rep.new7d != null ? `${inches(rep.new7d)} 7 days` : ''].filter(Boolean).join(' · ')}</b></li>` : ''}
       ${rep.seasonTotal != null ? `<li><span>Season snowfall so far</span><b>${inches(rep.seasonTotal)}</b></li>` : ''}
       ${rep.surface ? `<li><span>Surface</span><b>${esc(SURFACE[rep.surface] ?? rep.surface)}</b></li>` : ''}
-
     </ul>
     ${rep.message ? `<p class="message">“${esc(rep.message.length > 260 ? `${rep.message.slice(0, 257).trimEnd()}…` : rep.message)}”</p>` : ''}` : '';
   // Live lift-by-lift status (when the resort publishes it): open, on hold and scheduled first.
@@ -970,14 +967,22 @@ function renderDetail(r) {
   const activeLifts = L ? L.lifts.filter((l) => l.status !== 'closed') : [];
   const closedLifts = L ? L.lifts.filter((l) => l.status === 'closed') : [];
   const recent = (iso) => iso && Date.now() - Date.parse(iso) < 2 * 864e5;
-  const liftSection = L ? `
-    <h3 class="section">Lifts <span class="section-count">${!L.open && !L.hold && !L.scheduled && L.ranToday
-      ? `closed for the night · ${L.ranToday} ran today`
-      : `${L.open} of ${L.total} open${L.hold ? ` · ${L.hold} on hold` : ''}${L.scheduled ? ` · ${L.scheduled} scheduled` : ''}`}</span></h3>
-    ${activeLifts.length ? `<ul class="lifts">${activeLifts.map(liftRow).join('')}</ul>` : ''}
-    ${closedLifts.length ? `<details class="more-lifts"><summary>${activeLifts.length ? `${closedLifts.length} closed` : `All ${closedLifts.length} lifts closed`}</summary>
-      <ul class="lifts">${closedLifts.map(liftRow).join('')}</ul></details>` : ''}
-    <p class="source">Checked ${esc(clock(L.checked))}${recent(L.updated) ? ` · changed ${esc(timeAgo(L.updated))}` : ''}</p>` : '';
+  // Open terrain: the trail map (every run and lift, the open ones picked out: trailMap below), how much
+  // is open, then the lifts and open runs as lists, collapsed.
+  const liftCount = L ? (!L.open && !L.hold && !L.scheduled && L.ranToday
+    ? `closed for the night · ${L.ranToday} ran today`
+    : `${L.open} of ${L.total} open${L.hold ? ` · ${L.hold} on hold` : ''}${L.scheduled ? ` · ${L.scheduled} scheduled` : ''}`) : '';
+  const liftList = L ? `<details class="more-lifts"><summary>Lifts · ${esc(liftCount)}</summary>
+      <ul class="lifts">${[...activeLifts, ...closedLifts].map(liftRow).join('')}</ul></details>` : '';
+  const known = Boolean(r.lifts?.runList || L);
+  const liftSection = `
+    <h3 class="section">Open terrain</h3>
+    <div class="trail-map" data-trail="${esc(r.id)}" role="img" aria-label="Trail map of ${esc(r.name)}${known ? ', open runs and lifts highlighted' : ''}"></div>
+    <p class="trail-key">${known ? '<span class="tk tk-open"></span>open <span class="tk tk-closed"></span>closed · ' : ''}<span class="tk-lv lv-green"></span>easiest <span class="tk-lv lv-blue"></span>intermediate <span class="tk-lv lv-black"></span>advanced <span class="tk-lv lv-double"></span>expert <span class="tk tk-lift"></span>lift${known ? '' : ' · open runs not published'}</p>
+    ${rep ? `${meter('Lifts', rep.lifts?.open ?? 0, rep.lifts?.total)}${meter('Runs', rep.trails?.open ?? 0, rep.trails?.total)}` : ''}
+    ${liftList}
+    ${runsOpen}
+    ${L ? `<p class="source">Checked ${esc(clock(L.checked))}${recent(L.updated) ? ` · changed ${esc(timeAgo(L.updated))}` : ''}</p>` : ''}`;
   if (L) notes.push(`Lifts: live from ${sourceLink(L.page, `${r.name}’s lift status`)}.`);
 
   const { v: new24, est: new24Est } = last24(r);
@@ -1026,6 +1031,7 @@ function renderDetail(r) {
   if (report) notes.push(`Snow report: ${rep.source ? sourceLink(rep.source, `${r.name}’s snow report`) : sourceLink('https://www.coloradoski.com/snow-report/', 'Colorado Ski Country USA')}${rep.updated ? `, updated ${esc(timeAgo(rep.updated))}` : ''}.`);
   if (r.dates?.planned && r.dates.open) notes.push('Opening date as announced by the resort.');
 
+  notes.push(`Trail map: runs and lifts from ${sourceLink('https://openskimap.org', 'OpenSkiMap')} (© ${sourceLink('https://www.openstreetmap.org/copyright', 'OpenStreetMap')} contributors); open ones from the resort’s live status, matched by name. ${sourceLink(r.url, 'The resort’s own trail map')}.`);
   $('#detail').innerHTML = `${top}
     ${cams}
     ${liftSection}
@@ -1034,6 +1040,86 @@ function renderDetail(r) {
     ${temps}
     ${notes.length ? `<h3 class="section">About the data</h3><ul class="notes">${notes.map((n) => `<li>${n}</li>`).join('')}</ul>` : ''}`;
   if (r.cams?.cams?.length) refreshCamAges(r);
+  trailMap(r);
+}
+
+// ---------- trail map ----------
+// A resort's runs and lifts (public/trails/<id>.json, scripts/trails.mjs: OpenStreetMap via OpenSkiMap)
+// on a small map of its own, colored by difficulty; where the resort publishes what's open, the open
+// runs and lifts bold, the rest faded. Pinch (or double-tap) to zoom; once zoomed in it pans, so a
+// one-finger swipe over it at first still scrolls the page.
+const trailCache = new Map();
+const isDarkTheme = () => document.documentElement.dataset.theme === 'dark';
+const TRAIL_COLOR = { green: '#1f9d55', blue: '#2f6fde', black: '#1b1f24', double: '#1b1f24', park: '#e07b16' };
+const { nameParts, isOpenName } = V; // (run and lift names matched loosely: public/views.js)
+async function trailMap(r) {
+  const el = $(`.trail-map[data-trail="${r.id}"]`);
+  if (!el || !window.L) return;
+  let data = trailCache.get(r.id);
+  if (!data) {
+    data = await fetch(`trails/${r.id}.json?v=__V__`).then((res) => (res.ok ? res.json() : null)).catch(() => null);
+    trailCache.set(r.id, data);
+  }
+  if (!data || !el.isConnected) { el.remove(); $('.trail-key')?.remove(); return; }
+  const Lf = window.L;
+  // (Shaped to the mountain: a tall resort like Keystone gets a taller frame, a wide one a shorter.)
+  const pts = [...data.runs, ...data.lifts].flatMap((x) => x.c);
+  if (pts.length) {
+    const lat = pts.map((p) => p[0]);
+    const lon = pts.map((p) => p[1]);
+    const tall = (Math.max(...lat) - Math.min(...lat)) / ((Math.max(...lon) - Math.min(...lon)) * Math.cos((lat[0] * Math.PI) / 180) || 1);
+    el.style.height = `${Math.round(Math.min(440, Math.max(220, el.clientWidth * tall + 24)))}px`;
+  }
+  const map = Lf.map(el, { zoomControl: false, attributionControl: false, dragging: false, scrollWheelZoom: false, tap: true, zoomSnap: 0.25, maxZoom: 17 });
+  Lf.tileLayer(isDarkTheme() ? 'https://services.arcgisonline.com/arcgis/rest/services/Elevation/World_Hillshade_Dark/MapServer/tile/{z}/{y}/{x}' : 'https://services.arcgisonline.com/arcgis/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, maxZoom: 17, detectRetina: true }).addTo(map);
+  const openRuns = (r.lifts?.runList ?? []).map((x) => nameParts(x.name));
+  const openLifts = (r.lifts?.lifts ?? []).filter((l) => ['open', 'hold'].includes(l.status)).map((l) => nameParts(l.name));
+  // Closed runs (and lifts) fade only where most of the open ones were found on the map by name: where
+  // the map names them differently (Palisades, Nov 30, 2026: 37 of 96), fading the rest would show
+  // open runs as closed. Then the ones found are bold and the rest stay as they are.
+  const found = (open, items) => { const names = items.map((x) => x.n).filter(Boolean); return open.length ? open.filter((o) => names.some((n) => isOpenName(n, [o]))).length / open.length : 1; };
+  const runsKnown = Array.isArray(r.lifts?.runList) && found(openRuns, data.runs) >= 0.7;
+  const liftsKnown = Boolean(r.lifts?.lifts?.length) && found(openLifts, data.lifts) >= 0.7;
+  const runsPartly = Array.isArray(r.lifts?.runList) && !runsKnown;
+  if (runsPartly || (r.lifts?.lifts?.length && !liftsKnown)) {
+    const key = el.nextElementSibling;
+    if (key?.classList.contains('trail-key')) key.insertAdjacentHTML('beforeend', ' · not every open run or lift could be placed on the map: bold ones are open');
+  }
+  const bounds = [];
+  // Closed (or unknown) underneath, open on top.
+  const drawn = data.runs.map((run) => ({ run, open: (runsKnown || runsPartly) && isOpenName(run.n, openRuns) })).sort((a, b) => a.open - b.open);
+  for (const { run, open } of drawn) {
+    // (Black and expert runs light on the dark theme's relief, so they show.)
+    const color = (isDarkTheme() && ['black', 'double'].includes(run.l)) ? '#dfe5ec' : TRAIL_COLOR[run.l] ?? '#7a8594';
+    const line = Lf.polyline(run.c, runsKnown
+      ? { color, weight: open ? 4 : 2, opacity: open ? 1 : 0.28, dashArray: run.l === 'double' && open ? '6 4' : null }
+      : { color, weight: open ? 4 : 2.5, opacity: open ? 1 : 0.8, dashArray: run.l === 'double' ? '6 4' : null }).addTo(map);
+    if (run.n) line.bindTooltip(`${esc(run.n)}${runsKnown || open ? ` · ${open ? 'open' : 'closed'}` : ''}`, { sticky: true, direction: 'top' });
+    bounds.push(...run.c);
+  }
+  for (const lift of data.lifts) {
+    const open = isOpenName(lift.n, openLifts);
+    // (Lifts in red, as trail maps draw them: never mistaken for a black run.)
+    const line = Lf.polyline(lift.c, { color: isDarkTheme() ? '#ff6b6b' : '#d43a3a', weight: open ? 3 : 1.5, opacity: liftsKnown && !open ? 0.45 : 0.95, dashArray: liftsKnown && !open ? '3 4' : null }).addTo(map);
+    if (lift.n) line.bindTooltip(`${esc(lift.n)}${liftsKnown || open ? ` · ${open ? 'open' : 'closed'}` : ''}`, { sticky: true, direction: 'top' });
+    bounds.push(...lift.c);
+  }
+  if (!bounds.length) { el.remove(); return; }
+  map.fitBounds(bounds, { padding: [8, 8] });
+  const fit = map.getZoom();
+  const home = map.getCenter();
+  map.setMinZoom(fit - 0.5);
+  // (Pans only once zoomed in, taking over the touch then; zoomed back out, the whole mountain again
+  // and a swipe over it scrolls the page.)
+  map.on('zoomend', () => {
+    const zoomed = map.getZoom() > fit + 0.2;
+    el.classList.toggle('zoomed', zoomed);
+    if (zoomed) map.dragging.enable();
+    else {
+      map.dragging.disable();
+      if (Math.abs(map.getZoom() - fit) > 0.01 || !map.getCenter().equals(home)) map.setView(home, fit, { animate: false });
+    }
+  });
 }
 
 // ---------- season chart ----------

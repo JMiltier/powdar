@@ -108,3 +108,9 @@ Before shipping a change that touches the numbers: `npm run build` with `LIVE_UR
 `node scripts/diff.mjs` lists every number on the map that would change, biggest first.
 The maintainer's Mac keeps hourly copies of the published data for a week and daily ones for four
 months (`~/Library/Application Support/Powdar/archive`), for checking a change against what was shown.
+
+## Trail maps
+
+Each resort page draws the resort's runs and lifts (`public/trails/<id>.json`) from OpenSkiMap's export
+of OpenStreetMap ski data (© OpenStreetMap contributors, ODbL), with the open ones from the resort's live
+feeds picked out by name. Refresh once a season, or when a resort adds terrain: `node scripts/trails.mjs`.
