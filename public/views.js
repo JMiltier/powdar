@@ -236,7 +236,8 @@ const PART = /\b(upper|lower|middle|mid)\b/g; // (not "top": Vail's Mountain Top
 // Lift": the numbers and the spacing don't count.)
 // Lift names vary more: "Centennial Express: Chair 6", "Broadway Express 1", "Bonanza Hi-Speed Six-Pack",
 // "Iron Mtn. Express", "Mt. Judah" for "Mount Judah".
-const looseName = (s) => String(s ?? '').toLowerCase().replace(/:.*$/, '').replace(/#\s*\d+|\(\d+\)/g, ' ').replace(/&/g, 'and').replace(/['’.]/g, '').replace(/[^a-z0-9]+/g, ' ')
+// (Notes in parentheses aside, "666 (formerly No Mercy)", "Harris Park (glades)", but a part kept: "Coffee Pot (Lower)".)
+const looseName = (s) => String(s ?? '').toLowerCase().replace(/:.*$/, '').replace(/#\s*\d+/g, ' ').replace(/\(([^)]*)\)/g, (_, x) => (/\b(upper|lower|middle|mid)\b/.test(x) ? ` ${x} ` : ' ')).replace(/&/g, 'and').replace(/['’.]/g, '').replace(/[^a-z0-9]+/g, ' ')
   .replace(/\bmtn\b/g, 'mountain').replace(/\bmt\b/g, 'mount').replace(/\bxpress\b/g, 'express')
   // (Spellings that differ between a resort's feed and the map: High 5 and High Five, Endeavour and
   // Endeavor, Hi-Lonesome, Powderhorn II, The Tram and Aerial Tramway, Park City's Quicksilver CV Side.)

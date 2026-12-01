@@ -537,7 +537,9 @@ export function liftsToday(live) {
 }
 function withLiveLifts(report, live) {
   if (!report || !live?.total) return report;
-  return { ...report, lifts: { open: liftsToday(live), total: live.total, ...(live.about ? { about: true } : {}) } };
+  // (And the runs open of how many from the resort's own list, where its report gives none: Brian Head.)
+  const runs = !report.trails?.total && live.runs?.total ? { trails: live.runs } : {};
+  return { ...report, ...runs, lifts: { open: liftsToday(live), total: live.total, ...(live.about ? { about: true } : {}) } };
 }
 
 // Run tasks a few at a time so we're polite to api.weather.gov.

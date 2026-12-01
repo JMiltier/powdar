@@ -1258,6 +1258,7 @@ body.west-open #filter-btn { display: none; }
 /* The key: each entry a line drawn as the map draws it (app.js trailMap), then its word; entries kept
    whole and spaced apart, so a line is never read as the next entry's. Expert: the double line. */
 .trail-key .tk-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.trail-key .tk-note { flex-basis: 100%; }
 .trail-key .tk-line { display: inline-block; width: 16px; height: 0; border-top: 3px solid var(--text); border-radius: 2px; }
 .trail-key .tk-line.lv-green { border-top-color: #1f9d55; }
 .trail-key .tk-line.lv-blue { border-top-color: #2f6fde; }

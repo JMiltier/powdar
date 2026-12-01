@@ -985,13 +985,16 @@ function renderDetail(r) {
   const runTotal = rep?.trails?.total;
   const runsBlock = !runTotal ? '' : runList.length ? `<details class="meter-more"><summary>${bar('Runs', rep.trails.open ?? 0, runTotal, rep.trails.about)}</summary>
       <ul class="lifts runs">${runRows}</ul></details>` : `<div class="meter-plain">${bar('Runs', rep.trails.open ?? 0, runTotal, rep.trails.about)}</div>`;
-  const known = Boolean(r.lifts?.runList || L);
+  const known = Array.isArray(r.lifts?.runList);
+  // (Where the resort publishes only how many runs are open, or nothing: the map can't show which, so
+  // it says so, and draws every run alike, muted, instead of looking all open: Purgatory, Nov 30, 2026.)
+  const unknownNote = known ? '' : `<span class="tk-note">Which runs are open isn’t published${rep?.trails?.total ? `: ${rep.trails.open ?? 0} of ${rep.trails.about ? '~' : ''}${rep.trails.total} are` : ''}</span>`;
   const liftSection = `
     <h3 class="section">Open terrain</h3>
     <div class="trail-map" data-trail="${esc(r.id)}" role="img" aria-label="Trail map of ${esc(r.name)}${known ? ', open runs and lifts highlighted' : ''}"></div>
     <p class="trail-pick" aria-live="polite"></p>
     <p class="trail-key">${[['lv-green', 'easiest'], ['lv-blue', 'intermediate'], ['lv-black', 'advanced'], ['lv-double', 'expert'], ['tk-lift', 'lift']]
-      .map(([k, word]) => `<span class="tk-item"><i class="tk-line ${k}" aria-hidden="true"></i>${word}</span>`).join('')}${known ? '' : '<span>open runs not published</span>'}</p>
+      .map(([k, word]) => `<span class="tk-item"><i class="tk-line ${k}" aria-hidden="true"></i>${word}</span>`).join('')}${unknownNote}</p>
     ${liftsBlock}
     ${runsBlock}
     ${L ? `<p class="source">Checked ${esc(clock(L.checked))}${recent(L.updated) ? ` · changed ${esc(timeAgo(L.updated))}` : ''}</p>` : ''}`;
@@ -1117,7 +1120,7 @@ async function trailMap(r) {
   const runsPartly = Array.isArray(r.lifts?.runList) && !runsKnown;
   if (runsPartly || (r.lifts?.lifts?.length && !liftsKnown)) {
     const key = el.parentElement.querySelector('.trail-key');
-    if (key) key.insertAdjacentHTML('beforeend', '<span>not every open run or lift could be placed on the map: bold ones are open</span>');
+    if (key) key.insertAdjacentHTML('beforeend', '<span class="tk-note">Not every open run or lift could be placed on the map: bold ones are open</span>');
   }
   // Everything drawn, kept for picking: { kind, name, level, open, c (lat/lons), layer }.
   const items = [];
@@ -1155,7 +1158,8 @@ async function trailMap(r) {
     const color = (isDarkTheme() && ['black', 'double'].includes(levels[ri])) ? '#dfe5ec' : TRAIL_COLOR[levels[ri]] ?? '#7a8594';
     const layer = runLine(run.c, levels[ri], color, runsKnown
       ? { weight: open ? 4 : 2, opacity: open ? 1 : 0.28 }
-      : { weight: open ? 4 : 2.5, opacity: open ? 1 : 0.8 });
+      : runsPartly ? { weight: open ? 4 : 2.5, opacity: open ? 1 : 0.8 }
+      : { weight: 2, opacity: 0.5 }); // (which are open isn't published: all alike, muted)
     items.push({ kind: 'run', name: run.n, level: levels[ri], open, known: runsKnown || open, through: !open && through.has(ri), color, c: run.c, layer });
     bounds.push(...run.c);
   }
@@ -1169,7 +1173,10 @@ async function trailMap(r) {
   for (const [li, lift] of data.lifts.entries()) {
     const open = served.lifts[li];
     // (Lifts in red, as trail maps draw them: never mistaken for a black run.)
-    const layer = Lf.polyline(lift.c, { color: liftColor, weight: open ? 3 : 1.5, opacity: liftsKnown && !open ? 0.45 : 0.95, dashArray: liftsKnown && !open ? '3 4' : null, interactive: false }).addTo(map);
+    // (No lift list at all: every lift alike, muted, neither running nor closed.)
+    const layer = Lf.polyline(lift.c, r.lifts?.lifts?.length
+      ? { color: liftColor, weight: open ? 3 : 1.5, opacity: liftsKnown && !open ? 0.45 : 0.95, dashArray: liftsKnown && !open ? '3 4' : null, interactive: false }
+      : { color: liftColor, weight: 1.8, opacity: 0.55, interactive: false }).addTo(map);
     items.push({ kind: 'lift', name: lift.n, type: lift.t, open, known: liftsKnown || open, color: liftColor, c: lift.c, layer });
     bounds.push(...lift.c);
   }

@@ -78,12 +78,20 @@ const boyne = (code, page) => ({
   },
 });
 
-// Aspen Snowmass's lift feed, one per mountain.
+// Aspen Snowmass's lift feed, one per mountain; the runs from its grooming report (every trail by area,
+// open or not, groomed or not, and its difficulty).
+const ASPEN_LEVEL = { beginner: 'green', intermediate: 'blue', advanced: 'black', expert: 'double', extreme: 'double', 'terrain-park': 'park' };
 const aspen = (mountain, page) => ({
   url: `https://www.aspensnowmass.com/aspensnowmass/liftstatus/feed?mountain=${mountain}`,
   page,
   type: 'json',
   parse: (data) => (data.liftStatuses ?? []).map((l) => ({ name: l.liftName, status: liftStatus(l.status), hours: hoursText(l.hoursOfOperation) })),
+  runs: {
+    url: `https://www.aspensnowmass.com/aspensnowmass/groomingreport/feed?mountain=${mountain}`,
+    type: 'json',
+    parse: (data) => (data.areas ?? []).flatMap((a) => (a.trails ?? []).map((t) => run(t.name, ASPEN_LEVEL[t.difficulty] ?? null, t.isGroomed === true, a.name, t.isOpen === true)))
+      .filter((r, i, all) => r.name && all.findIndex((x) => x.name === r.name && x.open === r.open) === i),
+  },
 });
 
 export const LIFT_SOURCES = {
@@ -163,6 +171,33 @@ export const LIFT_SOURCES = {
   },
 };
 
+// Mountain Capital Partners' resorts (Purgatory, Brian Head): their conditions page lists every lift
+// (name, hours, status) and every trail by area, each with its status, grooming and difficulty in its
+// classes ("m-filter-value-open m-filter-value-groomed m-filter-value-blue").
+const MCP_LEVEL = { green: 'green', blue: 'blue', 'double-blue': 'blue', black: 'black', 'double-black': 'double', 'double-black-extreme-terrain': 'double', 'terrain-park': 'park', park: 'park' };
+const mcp = (page) => ({
+  url: page,
+  page,
+  type: 'html',
+  parse: (html) => [...html.matchAll(/<li class="m-lift-status-[a-z-]+">([\s\S]*?)<\/li>/g)].map(([, li]) => ({
+    name: decode(li.match(/m-lift-header">([\s\S]*?)<\/h3>/)?.[1] ?? '').replace(/,?\s*(Chair|Lift)?\s*#?\d+$/i, '').trim() || decode(li.match(/m-lift-header">([\s\S]*?)<\/h3>/)?.[1] ?? ''),
+    status: liftStatus(decode(li.match(/m-status m-margin-bottom m-status-[a-z-]+">([^<]*)</)?.[1] ?? '')),
+    hours: hoursText(li.match(/Hours:\s*([^<]*)</)?.[1]?.replace(/-/g, '–') ?? null),
+  })).filter((l) => l.name),
+  runs: {
+    parse: (html) => [...html.matchAll(/<li class="m-accordion">([\s\S]*?)(?=<li class="m-accordion">|<\/ul>\s*<\/div>\s*<\/div>|$)/g)].flatMap(([, block]) => {
+      const area = decode(block.match(/m-lift-header"[^>]*>([\s\S]*?)<\/h3>/)?.[1] ?? '');
+      return [...block.matchAll(/<li class="m-filter-target ([^"]*)">[\s\S]*?<h4[^>]*>([\s\S]*?)<\/h4>/g)].map(([, cls, name]) => {
+        const has = (v) => cls.split(/\s+/).includes(`m-filter-value-${v}`);
+        const level = Object.keys(MCP_LEVEL).find((k) => has(k));
+        return run(decode(name), level ? MCP_LEVEL[level] : null, has('groomed'), area, has('open'));
+      });
+    }).filter((r, i, all) => r.name && all.findIndex((x) => x.name === r.name && x.area === r.area) === i),
+  },
+});
+LIFT_SOURCES.purgatory = mcp('https://www.purgatory.ski/mountain/weather-conditions-webcams/');
+LIFT_SOURCES['brian-head'] = mcp('https://www.brianhead.com/mountain/weather-conditions-webcams/');
+
 // Pages without a feed. Alta: the data its page is built from (lifts, each with its runs).
 LIFT_SOURCES.alta = {
   url: ALTA_PAGE,
@@ -214,8 +249,9 @@ export function summarizeLifts(lifts, page, checked, runs = null) {
   return {
     open: count('open'), hold: count('hold'), scheduled: count('scheduled'), total: lifts.length,
     lifts: lifts.map(({ name, status, hours, closes }) => ({ name, status, hours, ...(closes ? { closes } : {}) })),
-    // The open runs by name, where the resort lists them (see run).
+    // The open runs by name, where the resort lists them (see run), and how many of how many.
     ...(runs ? { runList: runs.filter((r) => r.open !== false) } : {}),
+    ...(runs?.length ? { runs: { open: new Set(runs.filter((r) => r.open !== false).map((r) => r.name)).size, total: new Set(runs.map((r) => r.name)).size } } : {}),
     // And every run that's advanced or expert, open or not: the trail map (OpenStreetMap) marks few runs
     // expert (Vail: 2 of its ~110 diamonds), so the app takes the resort's word for these.
     ...(runs ? { levels: Object.fromEntries(['black', 'double'].map((k) => [k, [...new Set(runs.filter((r) => r.level === k).map((r) => r.name))]])) } : {}),
