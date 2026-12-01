@@ -160,6 +160,9 @@ const DOT_R = 4;
 // and the label.
 const STUB = 6;
 // Margin around the resorts when fitting them (labels stick out sideways more than up and down).
+// (Room at the sides of the resorts' extent: little on the west, where the westernmost resort labels
+// inward; more on the east, where the A-Basin, Keystone, Breck stack and Echo's label go.)
+const EDGE_W = 10;
 const EDGE_X = 30;
 const EDGE_Y = 14;
 
@@ -183,7 +186,9 @@ function spotsFor(w, h) {
     [gx - 6, -gy + 2, 35], [gx - 6, gy - 2, 40], [-gx + 6, -gy + 2, 45], [-gx + 6, gy - 2, 50],
   ];
   for (let dx = -Math.round(1.5 * w); dx <= 1.5 * w; dx += 8) {
-    for (let j = -12; j <= 12; j++) {
+    // (Half steps near the dot: a label stacked under a neighbor's sits one row below it, and a row
+    // that starts where a dot forced it, A-Basin's just under Echo's dot, isn't on the whole steps.)
+    for (let j = -12; j <= 12; j += Math.abs(j) < 6 ? 0.5 : 1) {
       const dy = j * (h / 2 + 1);
       if (Math.abs(dx) < gx && Math.abs(dy) < gy) continue; // nearer than the short line
       out.push([dx, dy, 60]);
@@ -788,7 +793,7 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
   const [ex, ey] = west ? [64, 30] : [EDGE_X, EDGE_Y];
   const fit = () => {
     const p = getPadding();
-    map.fitBounds(bounds, { paddingTopLeft: [p.left + ex, p.top + ey], paddingBottomRight: [p.right + ex, p.bottom + ey], animate: false });
+    map.fitBounds(bounds, { paddingTopLeft: [p.left + (west ? ex : EDGE_W), p.top + ey], paddingBottomRight: [p.right + ex, p.bottom + ey], animate: false });
   };
   fit();
 
@@ -861,18 +866,16 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
   // Finished layouts are remembered (by screen size, padding and label texts, not which one is selected),
   // so tapping a resort, switching back to a view or re-rendering the same data is instant.
   // Never below ~9 px text: past that, a label shows just its number chip instead.
-  const LABEL_SCALES = [1, 0.9, 0.82];
+  const LABEL_SCALES = [1, 0.9]; // (full size; a touch smaller only where names can't all fit)
   // The label font (style.css) arriving after a first layout would change every label's width: lay
   // out again once it's in.
   document.fonts?.load("700 12px 'Powdar Labels'").then(() => { layoutCache.clear(); if (order.length) layout(); }).catch(() => {});
-  const BUDGET_MS = 160; // the finished layout
-  const TRIAL_MS = 70; // each label size's trial (only to see how many fit)
   const layoutCache = new Map();
   // Finished layouts are also kept on the device (they take a moment to work out, and come out the
   // same for the same screen, padding and labels): a reload or a view switch is then instant. Bump
   // the version whenever the layout itself changes.
   const SAVED = 'powdar:layouts';
-  const LAYOUT_VERSION = 13;
+  const LAYOUT_VERSION = 14;
   const savedLayout = (key) => {
     try {
       const entry = JSON.parse(localStorage.getItem(SAVED) ?? '{}')[key];
@@ -892,57 +895,48 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
       localStorage.setItem(SAVED, JSON.stringify(Object.fromEntries(keep)));
     } catch { /* storage full or off: just not kept */ }
   };
+  // The widest number chip, at the label size in use (see computeLayout).
+  function chipWidth() {
+    const probe = order[0]?.pin.val;
+    let w = 0;
+    if (probe) {
+      const shown = probe.textContent;
+      probe.style.minWidth = '';
+      for (const t of new Set(order.flatMap((o) => o.texts ?? [o.pin.val.textContent]))) { probe.textContent = t; w = Math.max(w, probe.offsetWidth); }
+      probe.textContent = shown;
+    }
+    return w;
+  }
   let laidOutHidden = false;
   function layout() {
     // (Labels turned off measure 0 px wide: lay them out when they're shown again, not now.)
     if (el.classList.contains('labels-off')) { laidOutHidden = true; return; }
     const size = map.getSize();
     const pad = getPadding();
-    // (Every number any label shows, in any view: the chips' one width comes from the widest of them.)
-    const texts = [...new Set(order.flatMap((o) => o.texts ?? []))].sort();
-    const key = JSON.stringify([LAYOUT_VERSION, labelSides, getObstacles(size), size, pad, map.getZoom(), texts, order.map((o) => [o.r.id, o.prio ?? 0]).sort()]);
+    // (The numbers matter only through the chips' one width, the widest of them: a layout is kept
+    // when the snow numbers change, so the labels stay put through the day's updates.)
+    el.style.setProperty('--label-scale', 1);
+    const key = JSON.stringify([LAYOUT_VERSION, labelSides, getObstacles(size), size, pad, map.getZoom(), chipWidth(), order.map((o) => [o.r.id, o.prio ?? 0]).sort()]);
     const cached = layoutCache.get(key) ?? savedLayout(key);
     if (cached) layoutCache.set(key, cached);
     if (cached) {
       el.style.setProperty('--label-scale', cached.scale);
       return apply(cached.result);
     }
+    // Full-size names always, unless they can't all fit: the finished layout at full size, and from a
+    // more random starts only while a name doesn't fit (the search can settle differently from each).
+    // Only when a name would still be squeezed to its number (a narrow phone) is the one smaller size
+    // tried, kept if it shows more names. (The size is chosen from finished layouts, never a quick timed trial: a
+    // slow phone once got smaller text because its trial ran out of time, not room.)
     let best = null;
-    // Time budget: on a slow phone, settle for a slightly less polished layout instead of freezing.
-    const start = performance.now();
-    // Each size first without the costly finishing steps (far-out names, map order); then those run
-    // once, at the size that fit best.
-    // Every size is tried; the best is the one with the fewest labels that don't fit, then the
-    // shortest hairlines (labels close to their dots). Smaller text costs a lot: full size wins unless
-    // a smaller size really is needed to fit names.
-    // (A name lost to number-only costs more than text 10 % smaller: on a small phone, every name
-    // shows, a touch smaller, rather than one going missing.)
-    const score = (a, scale) => a.misses * 600 + a.length + (1 - scale) * 5000;
-    for (const [i, scale] of LABEL_SCALES.entries()) {
-      el.style.setProperty('--label-scale', scale);
-      const attempt = computeLayout(size, pad, start + TRIAL_MS * (i + 1), false);
-      if (!best || score(attempt, scale) < score(best, best.scale)) best = { ...attempt, scale, i };
-      if (best.misses === 0) break; // (every name fits at this size: smaller text can't do better)
-    }
-    el.style.setProperty('--label-scale', best.scale);
-    // The finished layout from a few different random starts (the search can settle differently
-    // from each); the best one wins.
-    const scale = best.scale;
-    best = null;
-    for (const seed of [7, 101, 2027]) {
-      const attempt = computeLayout(size, pad, performance.now() + BUDGET_MS / 3, true, seed);
-      if (!best || attempt.score < best.score) best = { ...attempt, scale };
-    }
-    // Still a name squeezed to its number (a small or slow phone): the next size down too, kept if it
-    // shows every name. (A hidden name is worse than slightly smaller text.)
-    // (First two more tries at this size, then each smaller size: three tries apiece, as above. Only
-    // when a name would otherwise go missing, so it costs nothing the rest of the time.)
-    const tries = [[scale, 31], [scale, 4099], ...LABEL_SCALES.slice(LABEL_SCALES.indexOf(scale) + 1).flatMap((k) => [[k, 7], [k, 101], [k, 2027]])];
-    for (const [k, seed] of tries) {
-      if (best.misses === 0) break;
+    for (const k of LABEL_SCALES) {
+      if (best && best.misses === 0) break;
       el.style.setProperty('--label-scale', k);
-      const attempt = { ...computeLayout(size, pad, performance.now() + BUDGET_MS / 3, true, seed), scale: k };
-      if (attempt.misses < best.misses || (attempt.misses === best.misses && attempt.scale === best.scale && attempt.score < best.score)) best = attempt;
+      for (const seed of [7, 101, 2027, 31]) {
+        if (best && best.misses === 0) break; // (more random starts only while a name doesn't fit)
+        const attempt = { ...computeLayout(size, pad, seed), scale: k };
+        if (!best || attempt.misses < best.misses || (attempt.scale === best.scale && attempt.misses === best.misses && attempt.score < best.score)) best = attempt;
+      }
     }
     el.style.setProperty('--label-scale', best.scale);
     if (layoutCache.size > 40) layoutCache.clear();
@@ -954,8 +948,8 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
   }
 
   // One layout at the current label size → { result, misses } (misses: labels shown number-only or hidden).
-  function computeLayout(size, pad, deadline, finish = true, startSeed = 7) {
-    const late = () => performance.now() > deadline;
+  function computeLayout(size, pad, startSeed = 7) {
+    // (Counted in steps, never time: every phone works out the same layout for the same screen.)
     const area = [pad.left + 2, pad.top + 2, size.x - pad.right - 2, size.y - pad.bottom - 2];
     const maxLead = Math.max(28, Math.min(90, 0.1 * Math.min(area[2] - area[0], area[3] - area[1])));
     // Un-hide everything first: a label hidden by the last layout would measure as zero size.
@@ -964,14 +958,7 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
     // Every number chip is the same width, the widest number any label shows in any view, so the
     // labels look alike and every view gets the same layout: switching views never moves a label (or
     // the name beside its number). Placed in a fixed order, for the same reason.
-    const probe = order[0]?.pin.val;
-    let chipW = 0;
-    if (probe) {
-      const shown = probe.textContent;
-      probe.style.minWidth = '';
-      for (const t of new Set(order.flatMap((o) => o.texts ?? [o.pin.val.textContent]))) { probe.textContent = t; chipW = Math.max(chipW, probe.offsetWidth); }
-      probe.textContent = shown;
-    }
+    const chipW = chipWidth();
     // (All the writes, then all the reads: one layout pass, not one per label.)
     for (const o of order) o.pin.val.style.minWidth = `${chipW}px`;
     const sizes = new Map(order.map((o) => [o, { w: o.pin.bubble.offsetWidth, h: o.pin.bubble.offsetHeight, valW: chipW }]));
@@ -1024,8 +1011,12 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
         const side = Math.abs(s[1]) > Math.abs(s[0]) * 0.6 ? (s[1] < 0 ? 'N' : 'S') : s[0] > 0 ? 'E' : 'W';
         // (Firm on the first pass: only the given side. Only the fallback passes, when there's no room
         // there at all, may use another, at a heavy price. Keystone between A-Basin and Breck, always.)
-        // (A side or sides: 'ES', right or below.)
-        const offSide = labelSides[it.r.id] && !labelSides[it.r.id].includes(side);
+        // (A side or sides: 'ES', right or below. Above or below then leans the way of the other side
+        // given: A-Basin's 'NE' is above and to the right, never above and to the left.)
+        const want = labelSides[it.r.id];
+        const leans = !want || 'EW'.includes(side) || (!want.includes('E') && !want.includes('W'))
+          || (want.includes('E') ? s[0] >= -2 : s[0] <= 2);
+        const offSide = want && (!want.includes(side) || !leans);
         if (offSide && !relaxed) continue;
         const sided = offSide ? 20000 : 0;
         const long = Math.max(0, lead.len - 25); // (past ~20 px of visible line, length costs much more)
@@ -1043,6 +1034,11 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
     for (const it of items) {
       it.pin.bubble.classList.remove('compact');
       buildCands(it);
+      // (No spot at all on its preferred side or within the short reach: its other sides and a longer
+      // line, at their price, so it still takes part in the search below instead of being left for the
+      // very end, where it went far out or to its number alone: A-Basin, its right side blocked by
+      // Echo's dot on some screens.)
+      if (!it.cands.length && !it.empty) buildCands(it, true);
       it.nearest = it.cands[0] ?? null; // where it goes if selected but squeezed out (see apply)
       it.fullW = it.w;
     }
@@ -1094,7 +1090,7 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
     let seed = startSeed;
     const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     let bestStart = null;
-    for (let t = 0; t < 8 && !(t > 0 && late()); t++) {
+    for (let t = 0; t < 8; t++) {
       pick.clear();
       const seq = [...labels].sort((a, b) => crowd(b) - crowd(a) + (t ? (rand() - 0.5) * 6 : 0));
       let hidden = 0;
@@ -1135,7 +1131,9 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
     const total = () => labels.reduce((a, it) => a + costOf(it, pick.get(it)), 0);
     let bestSeen = { cost: total(), picks: new Map(pick) };
     let temp = 3000;
-    for (let k = 0; k < 12000 && labels.length && !(k % 256 === 0 && late()); k++) {
+    const ANNEAL_STEPS = 4000;
+    const cool = 0.9979; // (cooling over those steps)
+    for (let k = 0; k < ANNEAL_STEPS && labels.length; k++) {
       if (k % 256 === 255) {
         const now = total();
         if (now < bestSeen.cost) bestSeen = { cost: now, picks: new Map(pick) };
@@ -1145,7 +1143,7 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
       const next = it.cands[Math.floor(rand() ** 3 * it.cands.length)];
       const cur = pick.get(it);
       if (next === cur) continue;
-      temp *= 0.9993;
+      temp *= cool;
       if (free(it, next)) {
         const delta = costOf(it, next) - costOf(it, cur); // placing a hidden label is a huge win
         if (delta < 0 || rand() < Math.exp(-delta / temp)) pick.set(it, next);
@@ -1183,9 +1181,8 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
     settle();
     // Neighbors trade places: lift two nearby labels, re-seat them both (each order), and keep the
     // cheaper result. Catches "Copper above, Cooper below" swaps one-at-a-time moves can't make.
-    // (Its own small time allowance past the deadline: a slow phone gets the swaps it has time for.)
     const swapPass = () => {
-      for (let i = 0; i < labels.length && performance.now() < deadline + 40; i++) {
+      for (let i = 0; i < labels.length; i++) {
         for (let j = i + 1; j < labels.length; j++) {
           const a = labels[i];
           const b = labels[j];
@@ -1224,7 +1221,7 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
       }
       return c;
     };
-    for (let round = 0; round < 3 && !(round > 0 && late()); round++) {
+    for (let round = 0; round < 3; round++) {
       for (const it of labels.filter((x) => !pick.get(x))) {
         // Spots needing the fewest labels moved come first.
         const options = it.cands
@@ -1261,7 +1258,7 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
       }
       return c;
     };
-    for (let k = 0; k < 3500 && labels.length && !(k % 128 === 0 && late()); k++) {
+    for (let k = 0; k < 3500 && labels.length; k++) {
       // Favour the labels that are furthest out.
       const a = labels[Math.floor(rand() * labels.length)];
       const b = labels[Math.floor(rand() * labels.length)];
@@ -1306,8 +1303,8 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
     // 4c) Keep neighbors in map order: when one resort is east of another, its label shouldn't end
     //     up by the other (Keystone's label where Copper is, Copper's off to the east). Such a pair
     //     is re-seated together in the cheapest spots that read right, even at some extra length.
-    const keepOrder = (extra) => {
-    for (let round = 0; round < 3 && (round === 0 || performance.now() < deadline + extra); round++) {
+    const keepOrder = () => {
+    for (let round = 0; round < 3; round++) {
       let changed = false;
       for (let i = 0; i < labels.length; i++) {
         for (let j = i + 1; j < labels.length; j++) {
@@ -1380,9 +1377,6 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
       if (!changed) break;
     }
     };
-    // (Total hairline length, for choosing the label size.)
-    const lineLength = () => labels.reduce((t, it) => { const c = pick.get(it); return t + (c?.tail ? Math.hypot(c.tail.seg[2] - c.tail.seg[0], c.tail.seg[3] - c.tail.seg[1]) : 0); }, 0);
-    if (!finish) return { result: null, misses: items.filter((it) => !it.empty && !pick.get(it)).length, length: lineLength() };
 
     // 5) Still no room for name and number: show just the number chip (tap it for the resort).
     //    Most important first; one that matters (open, favorite, filter match) and still has no spot
@@ -1456,16 +1450,14 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
     settle();
     swapPass();
     settle();
-    keepOrder(120);
+    keepOrder();
 
     // 6) Shortest lines last: for the longest lines first, try a cheaper spot (nearer the dot, or on
     //    its preferred side), moving the (up to 2) labels in the way elsewhere; kept when the labels
     //    involved cost less overall (length squared, so evening out one long line counts) and none of
     //    the moved ones ends up on a long line.
     const lineLen = (o) => pick.get(o)?.len ?? 0;
-    const linesUntil = performance.now() + 60; // (its own small time allowance)
     for (const it of labels.filter((o) => pick.get(o)).sort((a, b) => lineLen(b) - lineLen(a))) {
-      if (performance.now() > linesUntil) break;
       const was = pick.get(it);
       if (!was) continue;
       for (const c of it.cands.filter((x) => x.cost < was.cost - 20).slice(0, 12)) {

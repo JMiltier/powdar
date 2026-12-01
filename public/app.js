@@ -2651,7 +2651,7 @@ function startMap() {
     // Aspen Mountain to the right, Highlands (the lower one) below. A-Basin, Keystone and Breck stacked
     // to the right in that order, as their dots run north to south (always: it reads easiest), and
     // Copper, west of them, to the left, so it never takes a place in that stack.
-    labelSides: { snowmass: 'W', buttermilk: 'W', 'aspen-mountain': 'E', 'aspen-highlands': 'S', 'arapahoe-basin': 'E', keystone: 'E', breckenridge: 'ES', 'copper-mountain': 'W' },
+    labelSides: { snowmass: 'W', buttermilk: 'W', 'aspen-mountain': 'E', 'aspen-highlands': 'S', 'arapahoe-basin': 'NE', keystone: 'E', breckenridge: 'ES', 'copper-mountain': 'W', loveland: 'NW' },
   });
   if (useInset) {
     insetEl = document.createElement('div');
