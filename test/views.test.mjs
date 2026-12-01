@@ -86,3 +86,11 @@ test('trail map names: lift words and punctuation aside; a run part lights only 
   assert.ok(!isOpenName('Schoolmarm', open));
   assert.ok(!isOpenName(null, open));
 });
+
+test('trail map picking: the nearest point on a line to a tap', async () => {
+  const { nearestOnLine } = await import('../public/views.js');
+  const line = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }];
+  assert.deepEqual(nearestOnLine(line, { x: 50, y: 20 }), { d: 20, x: 50, y: 0 });
+  assert.deepEqual(nearestOnLine(line, { x: 130, y: 60 }), { d: 30, x: 100, y: 60 });
+  assert.equal(nearestOnLine([{ x: 5, y: 5 }], { x: 8, y: 9 }).d, 5);
+});

@@ -978,6 +978,7 @@ function renderDetail(r) {
   const liftSection = `
     <h3 class="section">Open terrain</h3>
     <div class="trail-map" data-trail="${esc(r.id)}" role="img" aria-label="Trail map of ${esc(r.name)}${known ? ', open runs and lifts highlighted' : ''}"></div>
+    <p class="trail-pick" aria-live="polite"></p>
     <p class="trail-key">${known ? '<span class="tk tk-open"></span>open <span class="tk tk-closed"></span>closed · ' : ''}<span class="tk-lv lv-green"></span>easiest <span class="tk-lv lv-blue"></span>intermediate <span class="tk-lv lv-black"></span>advanced <span class="tk-lv lv-double"></span>expert <span class="tk tk-lift"></span>lift${known ? '' : ' · open runs not published'}</p>
     ${rep ? `${meter('Lifts', rep.lifts?.open ?? 0, rep.lifts?.total)}${meter('Runs', rep.trails?.open ?? 0, rep.trails?.total)}` : ''}
     ${liftList}
@@ -1049,6 +1050,7 @@ function renderDetail(r) {
 // runs and lifts bold, the rest faded. Pinch (or double-tap) to zoom; once zoomed in it pans, so a
 // one-finger swipe over it at first still scrolls the page.
 const trailCache = new Map();
+let trailPick = null; // { id, kind, name, at }: the run or lift picked on a trail map
 const isDarkTheme = () => document.documentElement.dataset.theme === 'dark';
 const TRAIL_COLOR = { green: '#1f9d55', blue: '#2f6fde', black: '#1b1f24', double: '#1b1f24', park: '#e07b16' };
 const { nameParts, isOpenName } = V; // (run and lift names matched loosely: public/views.js)
@@ -1082,26 +1084,29 @@ async function trailMap(r) {
   const liftsKnown = Boolean(r.lifts?.lifts?.length) && found(openLifts, data.lifts) >= 0.7;
   const runsPartly = Array.isArray(r.lifts?.runList) && !runsKnown;
   if (runsPartly || (r.lifts?.lifts?.length && !liftsKnown)) {
-    const key = el.nextElementSibling;
-    if (key?.classList.contains('trail-key')) key.insertAdjacentHTML('beforeend', ' · not every open run or lift could be placed on the map: bold ones are open');
+    const key = el.parentElement.querySelector('.trail-key');
+    if (key) key.insertAdjacentHTML('beforeend', ' · not every open run or lift could be placed on the map: bold ones are open');
   }
+  // Everything drawn, kept for picking: { kind, name, level, open, c (lat/lons), layer }.
+  const items = [];
   const bounds = [];
   // Closed (or unknown) underneath, open on top.
   const drawn = data.runs.map((run) => ({ run, open: (runsKnown || runsPartly) && isOpenName(run.n, openRuns) })).sort((a, b) => a.open - b.open);
   for (const { run, open } of drawn) {
     // (Black and expert runs light on the dark theme's relief, so they show.)
     const color = (isDarkTheme() && ['black', 'double'].includes(run.l)) ? '#dfe5ec' : TRAIL_COLOR[run.l] ?? '#7a8594';
-    const line = Lf.polyline(run.c, runsKnown
-      ? { color, weight: open ? 4 : 2, opacity: open ? 1 : 0.28, dashArray: run.l === 'double' && open ? '6 4' : null }
-      : { color, weight: open ? 4 : 2.5, opacity: open ? 1 : 0.8, dashArray: run.l === 'double' ? '6 4' : null }).addTo(map);
-    if (run.n) line.bindTooltip(`${esc(run.n)}${runsKnown || open ? ` · ${open ? 'open' : 'closed'}` : ''}`, { sticky: true, direction: 'top' });
+    const layer = Lf.polyline(run.c, runsKnown
+      ? { color, weight: open ? 4 : 2, opacity: open ? 1 : 0.28, dashArray: run.l === 'double' && open ? '6 4' : null, interactive: false }
+      : { color, weight: open ? 4 : 2.5, opacity: open ? 1 : 0.8, dashArray: run.l === 'double' ? '6 4' : null, interactive: false }).addTo(map);
+    items.push({ kind: 'run', name: run.n, level: run.l, open, known: runsKnown || open, color, c: run.c, layer });
     bounds.push(...run.c);
   }
+  const liftColor = isDarkTheme() ? '#ff6b6b' : '#d43a3a';
   for (const lift of data.lifts) {
     const open = isOpenName(lift.n, openLifts);
     // (Lifts in red, as trail maps draw them: never mistaken for a black run.)
-    const line = Lf.polyline(lift.c, { color: isDarkTheme() ? '#ff6b6b' : '#d43a3a', weight: open ? 3 : 1.5, opacity: liftsKnown && !open ? 0.45 : 0.95, dashArray: liftsKnown && !open ? '3 4' : null }).addTo(map);
-    if (lift.n) line.bindTooltip(`${esc(lift.n)}${liftsKnown || open ? ` · ${open ? 'open' : 'closed'}` : ''}`, { sticky: true, direction: 'top' });
+    const layer = Lf.polyline(lift.c, { color: liftColor, weight: open ? 3 : 1.5, opacity: liftsKnown && !open ? 0.45 : 0.95, dashArray: liftsKnown && !open ? '3 4' : null, interactive: false }).addTo(map);
+    items.push({ kind: 'lift', name: lift.n, type: lift.t, open, known: liftsKnown || open, color: liftColor, c: lift.c, layer });
     bounds.push(...lift.c);
   }
   if (!bounds.length) { el.remove(); return; }
@@ -1120,6 +1125,59 @@ async function trailMap(r) {
       if (Math.abs(map.getZoom() - fit) > 0.01 || !map.getCenter().equals(home)) map.setView(home, fit, { animate: false });
     }
   });
+
+  // Picking: a tap takes the nearest run or lift within a fingertip (no exact hit needed; where lines
+  // cross, the nearer). It stays picked: the whole run (each piece by that name) haloed, its name
+  // pinned where it was tapped, its details in the line under the map. A tap on open ground clears it.
+  const pick = el.parentElement.querySelector('.trail-pick');
+  const LIFT_TYPES = { chair_lift: 'chairlift', gondola: 'gondola', mixed_lift: 'gondola and chairs', cable_car: 'tram', drag_lift: 'surface lift', t_bar: 'T-bar', j_bar: 'J-bar', platter: 'platter', rope_tow: 'rope tow', magic_carpet: 'carpet', funicular: 'funicular' };
+  const LEVEL_NAMES = { green: 'Easiest', blue: 'Intermediate', black: 'Advanced', double: 'Expert', park: 'Terrain park' };
+  const chosen = Lf.layerGroup().addTo(map);
+  const hint = () => { if (pick) pick.innerHTML = '<span class="muted">Tap a run or lift for its name</span>'; };
+  function details(it) {
+    const words = [];
+    if (it.kind === 'run') {
+      if (LEVEL_NAMES[it.level]) words.push(LEVEL_NAMES[it.level]);
+      const own = (r.lifts?.runList ?? []).find((x) => isOpenName(it.name, [nameParts(x.name)]));
+      if (it.known) words.push(it.open ? 'open' : 'closed');
+      if (own?.groomed) words.push('groomed');
+    } else {
+      words.push(LIFT_TYPES[it.type] ?? 'lift');
+      const own = (r.lifts?.lifts ?? []).find((l) => isOpenName(it.name, [nameParts(l.name)]));
+      if (own) words.push(({ open: 'open', hold: 'on hold', scheduled: 'scheduled', closed: 'closed' })[own.status] ?? own.status);
+      else if (it.known) words.push(it.open ? 'open' : 'closed');
+      if (own?.hours && own.status !== 'closed') words.push(own.hours);
+    }
+    return words;
+  }
+  function choose(it, at) {
+    chosen.clearLayers();
+    trailPick = it ? { id: r.id, kind: it.kind, name: it.name, at } : null;
+    if (!it) return hint();
+    const same = it.name ? items.filter((x) => x.kind === it.kind && x.name === it.name) : [it];
+    const halo = isDarkTheme() ? '#0b1118' : '#ffffff';
+    for (const x of same) Lf.polyline(x.c, { color: halo, weight: 11, opacity: 0.9, interactive: false }).addTo(chosen);
+    for (const x of same) Lf.polyline(x.c, { color: x.color, weight: 6, opacity: 1, interactive: false }).addTo(chosen);
+    const label = it.name ?? (it.kind === 'run' ? 'Unnamed run' : 'Unnamed lift');
+    Lf.tooltip({ permanent: true, direction: 'top', offset: [0, -8], className: 'trail-label', interactive: false })
+      .setLatLng(at).setContent(esc(label)).addTo(chosen);
+    if (pick) pick.innerHTML = `<b>${esc(label)}</b>${details(it).map((w) => ` · ${esc(w)}`).join('')}`;
+  }
+  map.on('click', (e) => {
+    const p = e.containerPoint;
+    let best = null;
+    for (const it of items) {
+      const near = V.nearestOnLine(it.c.map((ll) => map.latLngToContainerPoint(ll)), p);
+      // (Open ones win a near tie: they're what people look for.)
+      const d = near.d - (it.open ? 3 : 0);
+      if (near.d <= 24 && (!best || d < best.d)) best = { it, d, at: map.containerPointToLatLng([near.x, near.y]) };
+    }
+    choose(best?.it ?? null, best?.at);
+  });
+  // (The same one again after the page redraws: a data refresh shouldn't drop what was picked.)
+  const again = trailPick?.id === r.id ? items.find((x) => x.kind === trailPick.kind && x.name === trailPick.name) : null;
+  if (again && trailPick.at) choose(again, trailPick.at);
+  else hint();
 }
 
 // ---------- season chart ----------

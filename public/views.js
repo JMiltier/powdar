@@ -228,3 +228,22 @@ export function isOpenName(name, open) {
   const a = nameParts(name);
   return open.some((b) => b.base === a.base && (!a.part || !b.part || a.part === b.part));
 }
+
+// The nearest point on a line (screen points [{ x, y }…]) to a point: → { d: distance, x, y }. For
+// picking a run or lift on the trail map by the nearest line within a fingertip, not an exact hit.
+export function nearestOnLine(pts, p) {
+  let best = { d: Infinity, x: p.x, y: p.y };
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const t = dx || dy ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy))) : 0;
+    const x = a.x + t * dx;
+    const y = a.y + t * dy;
+    const d = Math.hypot(p.x - x, p.y - y);
+    if (d < best.d) best = { d, x, y };
+  }
+  if (pts.length === 1) best = { d: Math.hypot(p.x - pts[0].x, p.y - pts[0].y), x: pts[0].x, y: pts[0].y };
+  return best;
+}
