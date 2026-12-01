@@ -85,6 +85,13 @@ test('trail map names: lift words and punctuation aside; a run part lights only 
   assert.ok(isOpenName('River Run Gondola', open));
   assert.ok(isOpenName('Mountain Top Express Lift', [nameParts('Mountaintop Express #4')])); // (Vail's numbered lifts)
   assert.ok(isOpenName('Eagle Bahn Gondola', [nameParts('Eagle Bahn Gondola #19')]));
+  // Lifts, loosely: suffixes, numbers, abbreviations, one name inside the other.
+  for (const [map, feed] of [['Centennial Express Lift', 'Centennial Express: Chair 6'], ['Broadway Express', 'Broadway Express 1'], ['Bonanza Hi-Speed Six-Pack', 'Bonanza Lift'],
+    ['Iron Mountain Express', 'Iron Mtn. Express'], ['Silver Queen', 'Silver Queen Gondola'], ['Mount Judah Express', 'Mt. Judah Express'], ['Wild Blue Gondola I', 'Wild Blue Gondola Lower']]) {
+    assert.ok(isOpenName(map, [nameParts(feed)], true), `${map} ~ ${feed}`);
+  }
+  assert.ok(!isOpenName('Lift 2', [nameParts('Lift 3')], true)); // (numbers that are the name stay apart)
+  assert.ok(!isOpenName('Ramshorn Ridge', [nameParts('Ramshorn')])); // (runs exact)
   assert.ok(!isOpenName('Schoolmarm', open));
   assert.ok(!isOpenName(null, open));
 });
@@ -128,4 +135,22 @@ test('trail map: an open run that ends short of a lift gets the shortest way dow
   assert.deepEqual(ways, [{ seg: 1, from: 0, to: 2 }]); // Last Chance to the lift, not beyond; not Flying Dutchman
   // Already joined up: nothing to open.
   assert.deepEqual(waysThrough(runs, [true, true, false], [liftBottom], [[39.560, -105.940]]), []);
+});
+
+test('trail map lift names: the spellings feeds and the map disagree on (check-trails, Nov 30, 2026)', async () => {
+  const { nameParts, isOpenName } = await import('../public/views.js');
+  const same = (map, feed) => isOpenName(map, [nameParts(feed)], true);
+  assert.ok(same('High Five Express', 'High 5 Express')); // Mammoth
+  assert.ok(same('Endeavor', 'Endeavour')); // Winter Park
+  assert.ok(same('High Lonesome Express', 'Hi-Lonesome Express'));
+  assert.ok(same('Powderhorn 2', 'Powderhorn II')); // Solitude
+  assert.ok(same('Aerial Tramway', 'The Tram')); // Heavenly
+  assert.ok(same('Quicksilver Gondola', 'Quicksilver CV Side')); // Park City
+  assert.ok(same('Ninety-Nine 90 Express', '9990 Express'));
+  assert.ok(same('Mott Canyon', 'Mott'));
+  assert.ok(same('Midway Chair 5', 'Chair 5')); // Bear Mountain
+  assert.ok(same('Payday Hi-Speed Six-Pack', 'Payday'));
+  assert.ok(!same('Chair 2 All-Mountain Xpress', 'Chair 1'));
+  assert.ok(!same('Chair 20', 'Chair 2'));
+  assert.ok(!same('Lift 2', 'Lift 3'));
 });

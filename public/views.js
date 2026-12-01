@@ -218,17 +218,35 @@ export function ahead(r, ctx) {
 const PART = /\b(upper|lower|middle|mid)\b/g; // (not "top": Vail's Mountain Top Express)
 // (Vail's feeds number their lifts, "Mountaintop Express #4"; OpenStreetMap writes "Mountain Top Express
 // Lift": the numbers and the spacing don't count.)
-const looseName = (s) => String(s ?? '').toLowerCase().replace(/#\s*\d+|\(\d+\)/g, ' ').replace(/&/g, 'and').replace(/['’.]/g, '').replace(/[^a-z0-9]+/g, ' ')
-  .replace(/\b(lift|chair|chairlift|express|quad|triple|double|six|high speed|the)\b/g, ' ').replace(/\s+/g, ' ').trim();
+// Lift names vary more: "Centennial Express: Chair 6", "Broadway Express 1", "Bonanza Hi-Speed Six-Pack",
+// "Iron Mtn. Express", "Mt. Judah" for "Mount Judah".
+const looseName = (s) => String(s ?? '').toLowerCase().replace(/:.*$/, '').replace(/#\s*\d+|\(\d+\)/g, ' ').replace(/&/g, 'and').replace(/['’.]/g, '').replace(/[^a-z0-9]+/g, ' ')
+  .replace(/\bmtn\b/g, 'mountain').replace(/\bmt\b/g, 'mount').replace(/\bxpress\b/g, 'express')
+  // (Spellings that differ between a resort's feed and the map: High 5 and High Five, Endeavour and
+  // Endeavor, Hi-Lonesome, Powderhorn II, The Tram and Aerial Tramway, Park City's Quicksilver CV Side.)
+  .replace(/\bninety nine 90\b/g, '9990').replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\b(?! pack)/g, (w) => String(NUMBER_WORDS.indexOf(w) + 1))
+  .replace(/\b(ii|iii|iv)\b/g, (w) => String(['ii', 'iii', 'iv'].indexOf(w) + 2)).replace(/our\b/g, 'or').replace(/\bhi\b(?! speed)/g, 'high')
+  .replace(/\b(aerial )?tram(way)?\b/g, 'tram').replace(/\b(cv|mv) side\b/g, ' ')
+  .replace(/\b(lift|chair|chairlift|charilift|express|quad|triple|double|six pack|hi speed|high speed|the)\b/g, ' ').replace(/\s+/g, ' ').trim();
+const NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 export function nameParts(s) {
   const n = looseName(s);
   const part = (n.match(PART) ?? [])[0] ?? null;
-  return { base: n.replace(PART, ' ').replace(/\s+/g, ''), part };
+  return { base: n.replace(PART, ' ').replace(/\s+/g, ''), part, words: n.split(' ') };
 }
-export function isOpenName(name, open) {
+// loose (lifts): also a trailing number on one side only ("Broadway Express 1"), one name held in the
+// other ("Silver Queen" in "Silver Queen Gondola"; at least 5 letters, or 4 at the start: "Mott" and
+// "Mott Canyon"; within one resort), and a bare number that's a word of the other ("Chair 5" and
+// "Midway Chair 5"). Runs stay exact: "Ramshorn" isn't "Ramshorn Ridge".
+export function isOpenName(name, open, loose = false) {
   if (!name) return false;
   const a = nameParts(name);
-  return open.some((b) => b.base === a.base && (!a.part || !b.part || a.part === b.part));
+  const same = (x, y) => x.base === y.base || (loose && (
+    (x.base.replace(/\d+$/, '') === y.base.replace(/\d+$/, '') && x.base.replace(/\d+$/, '').length >= 4)
+    || (Math.min(x.base.length, y.base.length) >= 5 && (x.base.includes(y.base) || y.base.includes(x.base)))
+    || (Math.min(x.base.length, y.base.length) >= 4 && (x.base.startsWith(y.base) || y.base.startsWith(x.base)))
+    || (/^\d+$/.test(x.base) && (y.words ?? []).includes(x.base)) || (/^\d+$/.test(y.base) && (x.words ?? []).includes(y.base))));
+  return open.some((b) => b.base && a.base && same(a, b) && (!a.part || !b.part || a.part === b.part));
 }
 
 // The nearest point on a line (screen points [{ x, y }…]) to a point: → { d: distance, x, y }. For

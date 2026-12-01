@@ -1259,6 +1259,9 @@ body.west-open #filter-btn { display: none; }
 :root[data-theme="dark"] .trail-key .lv-black, :root[data-theme="dark"] .trail-key .lv-double { background: #dfe5ec; }
 :root[data-theme="dark"] .trail-key .lv-double { box-shadow: 6px -6px 0 #dfe5ec; }
 .trail-key .tk-lv { display: inline-block; width: 9px; height: 9px; border-radius: 2px; }
+/* Expert runs draw as a double line on the trail map (app.js runLine): the key shows it beside the ◆◆. */
+.trail-key .tk-rail { display: inline-block; width: 16px; height: 6px; border-block: 2px solid var(--text); vertical-align: middle; margin-left: -2px; }
+:root[data-theme="dark"] .trail-key .tk-rail { border-color: #dfe5ec; }
 .trail-key .lv-green { background: #1f9d55; border-radius: 50%; }
 .trail-key .lv-blue { background: #2f6fde; }
 .trail-key .lv-black { background: var(--text); transform: rotate(45deg) scale(0.85); }

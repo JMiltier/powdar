@@ -123,8 +123,8 @@ export function parseVailTerrain(html) {
     closes: /^\d{1,2}:\d{2}/.test(l.CloseTime ?? '') ? l.CloseTime.slice(0, 5).padStart(5, '0') : null, // "20:00": today's closing time
   }));
   const trails = (d.GroomingAreas ?? []).flatMap((a) => (a.Trails ?? []).map((t) => ({ ...t, area: a.Name })));
-  // The open runs (Difficulty 1 green, 2 blue, 3 black, 4 double black, 5 terrain park).
-  const runList = trails.filter((t) => t.IsOpen).map((t) => run(t.Name, VAIL_LEVEL[t.Difficulty] ?? null, t.IsGroomed === true, t.area));
+  // The runs, open: false for closed ones (Difficulty 1 green, 2 blue, 3 black, 4 double black, 5 terrain park).
+  const runList = trails.map((t) => run(t.Name, VAIL_LEVEL[t.Difficulty] ?? null, t.IsGroomed === true, t.area, Boolean(t.IsOpen)));
   return { lifts, trails: { open: trails.filter((t) => t.IsOpen).length, total: trails.length }, runList };
 }
 

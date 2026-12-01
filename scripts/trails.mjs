@@ -113,6 +113,29 @@ for (const r of resorts) {
   const lifts = pick('lifts').flatMap((f) => f.segs.map((c) => ({
     n: f.p.name ?? null, t: f.p.liftType ?? null, c: simplify(upward(c)).map(([lon, lat]) => [r5(lat), r5(lon)]),
   })));
+  // Junctions: simplifying drops the points where one run meets another partway along, and a run's end
+  // then seems to stop short of the run it joins (the trail map's network joins points, public/views.js
+  // waysThrough). So each run and lift end within 25 m of another line gets a point added there.
+  const lines = [...runs, ...lifts];
+  const toM = (p, q) => Math.hypot((p[0] - q[0]) * 111_000, (p[1] - q[1]) * 111_000 * Math.cos((p[0] * Math.PI) / 180));
+  for (const line of lines) {
+    for (const end of [line.c[0], line.c.at(-1)]) {
+      for (const other of runs) {
+        if (other === line) continue;
+        let best = null;
+        for (let k = 0; k < other.c.length - 1; k++) {
+          const [a, b] = [other.c[k], other.c[k + 1]];
+          const dx = b[0] - a[0];
+          const dy = b[1] - a[1];
+          const t = dx || dy ? Math.max(0, Math.min(1, ((end[0] - a[0]) * dx + (end[1] - a[1]) * dy) / (dx * dx + dy * dy))) : 0;
+          const q = [a[0] + t * dx, a[1] + t * dy];
+          const d = toM(end, q);
+          if (t > 0.02 && t < 0.98 && d <= 25 && (!best || d < best.d)) best = { k, q, d };
+        }
+        if (best) other.c.splice(best.k + 1, 0, [r5(best.q[0]), r5(best.q[1])]);
+      }
+    }
+  }
   // The curated names (src/trail-labels.js) at their lift's end: its lowest point for a base village,
   // its highest for an area at the top (by the lifts' own elevations).
   const labels = [];

@@ -20,9 +20,10 @@ const decode = (s) => s
 // Hours only when they say something ("0:00 - 0:00" and "CLOSED" don't).
 const hoursText = (h) => (h && /\d/.test(h) && !/^0:00\s*-\s*0:00$/.test(h.trim()) ? h.trim() : null);
 
-// Runs: each open one as { name, level, groomed, area }, level one of green, blue, black, double, park
-// (null when the resort doesn't say). Only open runs are kept: what the app lists.
-export const run = (name, level, groomed, area) => ({ name: decode(String(name)), level: level ?? null, ...(groomed ? { groomed: true } : {}), ...(area ? { area: decode(String(area)) } : {}) });
+// Runs: each one as { name, level, groomed, area }, level one of green, blue, black, double, park
+// (null when the resort doesn't say), and open: false for a closed one. The open ones are what the app
+// lists; every run's level corrects the trail map's (see summarizeLifts).
+export const run = (name, level, groomed, area, open = true) => ({ name: decode(String(name)), level: level ?? null, ...(groomed ? { groomed: true } : {}), ...(area ? { area: decode(String(area)) } : {}), ...(open ? {} : { open: false }) });
 const MTNPOWDER_LEVEL = { GreenCircle: 'green', BlueSquare: 'blue', BlueBlackSquare: 'blue', BlackDiamond: 'black', DoubleBlackDiamond: 'double', ExtremeTerrain: 'double', Park: 'park', TerrainPark: 'park', Halfpipe: 'park' };
 const POWDR_LEVEL = { easiest: 'green', more_difficult: 'blue', most_difficult: 'black', extreme: 'double', extreme_terrain: 'double' };
 
@@ -40,8 +41,8 @@ const mtnpowder = (id, page) => ({
   runs: {
     url: `https://mtnpowder.com/feed?resortId=${id}`,
     type: 'json',
-    parse: (feed) => (feed.MountainAreas ?? []).flatMap((a) => (a.Trails ?? []).filter((t) => liftStatus(t.StatusEnglish) === 'open' && t.Nordic !== 'Yes' && t.TrailIcon !== 'UphillArrow') // (uphill routes aren't runs)
-      .map((t) => run(t.Name, MTNPOWDER_LEVEL[t.TrailIcon] ?? (/park/i.test(t.TerrainParkOnRun) ? 'park' : null), t.Grooming === 'Yes', a.Name))),
+    parse: (feed) => (feed.MountainAreas ?? []).flatMap((a) => (a.Trails ?? []).filter((t) => t.Nordic !== 'Yes' && t.TrailIcon !== 'UphillArrow') // (uphill routes aren't runs)
+      .map((t) => run(t.Name, MTNPOWDER_LEVEL[t.TrailIcon] ?? (/park/i.test(t.TerrainParkOnRun) ? 'park' : null), t.Grooming === 'Yes', a.Name, liftStatus(t.StatusEnglish) === 'open'))),
   },
 });
 
@@ -56,8 +57,8 @@ const powdr = (host, page) => ({
   runs: {
     url: `https://${host}/api/v1/dor/drupal/trails`,
     type: 'json',
-    parse: (rows) => rows.filter((t) => t.status === 'open' && t.season !== 'summer' && t.include !== false && ['alpine_trail', 'terrain_park_trail'].includes(t.type))
-      .map((t) => run(t.name, t.type === 'terrain_park_trail' ? 'park' : POWDR_LEVEL[t.difficulty], t.groom_status === 'groomed', t.sector?.name)),
+    parse: (rows) => rows.filter((t) => t.season !== 'summer' && t.include !== false && ['alpine_trail', 'terrain_park_trail'].includes(t.type))
+      .map((t) => run(t.name, t.type === 'terrain_park_trail' ? 'park' : POWDR_LEVEL[t.difficulty], t.groom_status === 'groomed', t.sector?.name, t.status === 'open')),
   },
 });
 
@@ -72,8 +73,8 @@ const boyne = (code, page) => ({
   runs: {
     url: `${BOYNE}/Trails/All?resortName=${code}`,
     type: 'json',
-    parse: (rows) => rows.filter((t) => liftStatus(t.status) === 'open' && !t.uphill)
-      .map((t) => run(t.name, BOYNE_LEVEL[t.difficultyIcon] ?? null, t.groomed === true, t.area)),
+    parse: (rows) => rows.filter((t) => !t.uphill)
+      .map((t) => run(t.name, BOYNE_LEVEL[t.difficultyIcon] ?? null, t.groomed === true, t.area, liftStatus(t.status) === 'open')),
   },
 });
 
@@ -124,9 +125,9 @@ export const LIFT_SOURCES = {
     // Each lift's table lists its runs: difficulty icon, status icon, name, grooming icon, area.
     runs: {
       parse: (html) => [...html.matchAll(/<tr class="row-\d+">\s*<td class="column-1">([\s\S]*?)<\/td><td class="column-2">([\s\S]*?)<\/td><td class="column-3">([\s\S]*?)<\/td><td class="column-4">([\s\S]*?)<\/td><td class="column-5">([\s\S]*?)<\/td>/g)]
-        .filter((m) => /icon_open/i.test(m[2]) && decode(m[3]))
-        .map((m) => run(decode(m[3]), { beginner: 'green', more_difficult: 'blue', most_difficult: 'black', expert: 'double', terrainpark: 'park' }[/icon_([a-z_]+)\.png/i.exec(m[1])?.[1]?.toLowerCase()] ?? null, /groom/i.test(m[4]), decode(m[5])))
-        .filter((r, i, all) => all.findIndex((x) => x.name === r.name) === i), // (a run under two lifts once)
+        .filter((m) => decode(m[3]))
+        .map((m) => run(decode(m[3]), { beginner: 'green', more_difficult: 'blue', most_difficult: 'black', expert: 'double', terrainpark: 'park' }[/icon_([a-z_]+)\.png/i.exec(m[1])?.[1]?.toLowerCase()] ?? null, /groom/i.test(m[4]), decode(m[5]), /icon_open/i.test(m[2])))
+        .filter((r, i, all) => all.findIndex((x) => x.name === r.name && x.open === r.open) === i), // (a run under two lifts once)
     },
   },
   monarch: {
@@ -141,13 +142,12 @@ export const LIFT_SOURCES = {
     // Its trail tables: name, difficulty (a colored shape), groomed, status.
     runs: {
       parse: (html) => [...html.matchAll(/<table class="trails-table"[\s\S]*?<\/table>/g)].flatMap((t) => [...t[0].matchAll(/<tr>\s*<td data-label="Trail">([\s\S]*?)<\/td>\s*<td[^>]*data-label="Difficulty">([\s\S]*?)<\/td>\s*<td[^>]*data-label="Groomed">([\s\S]*?)<\/td>\s*<td[^>]*data-label="Status">([\s\S]*?)<\/td>/g)])
-        .filter((m) => liftStatus(decode(m[4])) === 'open')
         .map((m) => {
           const shape = m[2];
           // (Green circle, blue square, black diamond, two diamonds; an oval for a terrain park.)
           const level = /<circle/i.test(shape) ? 'green' : /<rect/i.test(shape) ? 'blue' : /<ellipse/i.test(shape) ? 'park'
             : (shape.match(/<polygon|<path/g) ?? []).length >= 2 ? 'double' : /<polygon|<path/.test(shape) ? 'black' : null;
-          return run(decode(m[1]), level, /\S/.test(decode(m[3])) || /<svg|<img|✓|✔/.test(m[3]), null);
+          return run(decode(m[1]), level, /\S/.test(decode(m[3])) || /<svg|<img|✓|✔/.test(m[3]), null, liftStatus(decode(m[4])) === 'open');
         }),
     },
   },
@@ -172,9 +172,9 @@ LIFT_SOURCES.alta = {
     name: l.name, status: l.open ? 'open' : 'closed', hours: l.opening_at_formatted && l.closing_at_formatted ? `${l.opening_at_formatted}–${l.closing_at_formatted}` : null,
   })),
   runs: {
-    parse: (html) => (altaData(html)?.liftStatus?.lifts ?? []).flatMap((l) => l.runs ?? []).filter((r) => r.open)
-      .filter((r, i, all) => all.findIndex((x) => x.name === r.name) === i)
-      .map((r) => run(r.name, { green: 'green', blue: 'blue', black: 'black', double_black: 'double', 'double-black': 'double' }[r.difficulty] ?? null, r.groomed === true, null)),
+    parse: (html) => (altaData(html)?.liftStatus?.lifts ?? []).flatMap((l) => l.runs ?? [])
+      .filter((r, i, all) => all.findIndex((x) => x.name === r.name && Boolean(x.open) === Boolean(r.open)) === i)
+      .map((r) => run(r.name, { green: 'green', blue: 'blue', black: 'black', double_black: 'double', 'double-black': 'double' }[r.difficulty] ?? null, r.groomed === true, null, Boolean(r.open))),
   },
 };
 // Mt. Rose: its report page's lift table (name, then a colored status word).
@@ -215,7 +215,10 @@ export function summarizeLifts(lifts, page, checked, runs = null) {
     open: count('open'), hold: count('hold'), scheduled: count('scheduled'), total: lifts.length,
     lifts: lifts.map(({ name, status, hours, closes }) => ({ name, status, hours, ...(closes ? { closes } : {}) })),
     // The open runs by name, where the resort lists them (see run).
-    ...(runs ? { runList: runs } : {}),
+    ...(runs ? { runList: runs.filter((r) => r.open !== false) } : {}),
+    // And every run that's advanced or expert, open or not: the trail map (OpenStreetMap) marks few runs
+    // expert (Vail: 2 of its ~110 diamonds), so the app takes the resort's word for these.
+    ...(runs ? { levels: Object.fromEntries(['black', 'double'].map((k) => [k, [...new Set(runs.filter((r) => r.level === k).map((r) => r.name))]])) } : {}),
     page,
     // The resort's own last-change time when the feed has one; otherwise when we checked.
     updated: times.at(-1) ?? null,

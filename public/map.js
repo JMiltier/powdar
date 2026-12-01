@@ -243,7 +243,7 @@ export const SNOW_COLOR = [
   [146, 74, 204, 232], [200, 64, 176, 238], [236, 80, 140, 244], [236, 80, 140, 244], [236, 80, 140, 244], [236, 80, 140, 244],
 ];
 
-// labelSides: { resortId: 'N' | 'S' | 'E' | 'W' }: a side a resort's label should sit on, where the
+// labelSides: { resortId: 'N' | 'S' | 'E' | 'W', or several: 'ES' }: the side(s) a resort's label should sit on, where the
 // short-line layout alone reads ambiguously (Aspen's tight cluster).
 // getObstacles(size) → [[left, top, right, bottom]…]: the map's own floating buttons, in map pixels
 // (no label or line goes under them).
@@ -872,7 +872,7 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
   // same for the same screen, padding and labels): a reload or a view switch is then instant. Bump
   // the version whenever the layout itself changes.
   const SAVED = 'powdar:layouts';
-  const LAYOUT_VERSION = 12;
+  const LAYOUT_VERSION = 13;
   const savedLayout = (key) => {
     try {
       const entry = JSON.parse(localStorage.getItem(SAVED) ?? '{}')[key];
@@ -1024,8 +1024,10 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
         const side = Math.abs(s[1]) > Math.abs(s[0]) * 0.6 ? (s[1] < 0 ? 'N' : 'S') : s[0] > 0 ? 'E' : 'W';
         // (Firm on the first pass: only the given side. Only the fallback passes, when there's no room
         // there at all, may use another, at a heavy price. Keystone between A-Basin and Breck, always.)
-        if (labelSides[it.r.id] && labelSides[it.r.id] !== side && !relaxed) continue;
-        const sided = labelSides[it.r.id] && labelSides[it.r.id] !== side ? 20000 : 0;
+        // (A side or sides: 'ES', right or below.)
+        const offSide = labelSides[it.r.id] && !labelSides[it.r.id].includes(side);
+        if (offSide && !relaxed) continue;
+        const sided = offSide ? 20000 : 0;
         const long = Math.max(0, lead.len - 25); // (past ~20 px of visible line, length costs much more)
         // (The area the label and its line cover: a quick first check for clashes.)
         const ext = tail ? [Math.min(box[0], tail.seg[2]), Math.min(box[1], tail.seg[3]), Math.max(box[2], tail.seg[2]), Math.max(box[3], tail.seg[3])] : box;

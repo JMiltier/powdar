@@ -1,5 +1,6 @@
 // Builds the single data.json the app reads. Pure apart from the fetch you pass in,
 // so it runs the same in the GitHub Action, the local preview server and tests.
+import { readFileSync } from 'node:fs';
 import { RESORTS, PLANNED } from './resorts.js';
 import { UT_RESORTS } from './resorts-ut.js';
 import { TAHOE_RESORTS, MAMMOTH_RESORTS, SOCAL_RESORTS, CA_PLANNED } from './resorts-ca.js';
@@ -373,6 +374,36 @@ export function parseCsc(feed, season) {
   return byKey;
 }
 
+// How big the mountain is, from its trail map (public/trails, scripts/trails.mjs): named lifts (not
+// tubing) and named runs. For a feed that lists only the part that's running (Beaver Creek's first
+// days: 4 lifts and 2 runs, read as "4 of 4"), see withMountainSize.
+const sizes = new Map();
+export function mountainSize(id) {
+  if (!sizes.has(id)) {
+    let size = null;
+    try {
+      const t = JSON.parse(readFileSync(new URL(`../public/trails/${id}.json`, import.meta.url), 'utf8'));
+      const named = (xs) => new Set(xs.map((x) => x.n).filter((n) => n && !/tubing|tube/i.test(n))).size;
+      size = { lifts: named(t.lifts), runs: named(t.runs) };
+    } catch {}
+    sizes.set(id, size);
+  }
+  return sizes.get(id);
+}
+// A total far under the mountain's size (under half its lifts, under 40% of its runs) is the open part,
+// not the whole: the map's count instead, marked about (shown "~25").
+export function withMountainSize(x, size, keys = { lifts: 'lifts', trails: 'runs' }) {
+  if (!x || !size) return x;
+  const share = { lifts: 0.5, runs: 0.4 };
+  const out = { ...x };
+  for (const [k, m] of Object.entries(keys)) {
+    const v = x[k];
+    if (v?.total && size[m] && v.total < size[m] * share[m]) out[k] = { ...v, total: size[m], about: true };
+  }
+  return out;
+}
+const about = (v) => `${v.about ? '~' : ''}${v.total}`;
+
 const shortDate = (ymd) =>
   new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
 
@@ -381,8 +412,8 @@ export function statusFor({ live, isOpen, open, close, when, opened, reopen, not
   if (close && today > close) return { state: 'done', label: 'Closed for the season' };
   if (live && isOpen) {
     const parts = [];
-    if (report?.lifts?.total) parts.push(`${report.lifts.open} of ${report.lifts.total} lifts`);
-    if (report?.trails?.total) parts.push(`${report.trails.open} of ${report.trails.total} runs`);
+    if (report?.lifts?.total) parts.push(`${report.lifts.open} of ${about(report.lifts)} lifts`);
+    if (report?.trails?.total) parts.push(`${report.trails.open} of ${about(report.trails)} runs`);
     // How much of the mountain is open, by runs.
     const pct = report?.trails?.total ? Math.round((report.trails.open / report.trails.total) * 100) : null;
     return { state: 'open', label: 'Open', pct, detail: parts.join(' · ') || null };
@@ -506,7 +537,7 @@ export function liftsToday(live) {
 }
 function withLiveLifts(report, live) {
   if (!report || !live?.total) return report;
-  return { ...report, lifts: { open: liftsToday(live), total: live.total } };
+  return { ...report, lifts: { open: liftsToday(live), total: live.total, ...(live.about ? { about: true } : {}) } };
 }
 
 // Run tasks a few at a time so we're polite to api.weather.gov.
@@ -1158,6 +1189,14 @@ export async function buildReport({ region: R = REGIONS.CO, fetch: fetchFn = fet
   // The forecasters' key messages and active alerts (see insights.js).
   const insights = await fetchInsights(getJson, fetchFn, { backoff, log, offices: R.offices, area: R.alertArea, points: R.alertPoints ?? null });
 
+  // (A feed listing only the part that's running: the mountain's whole size, see withMountainSize.)
+  for (const r of RESORTS) {
+    const l = liftsById[r.id];
+    const size = mountainSize(r.id);
+    if (!l || !size) continue;
+    const { lifts, runs } = withMountainSize({ lifts: l, runs: l.runs }, size, { lifts: 'lifts', runs: 'runs' });
+    liftsById[r.id] = { ...l, ...(lifts.about ? { total: lifts.total, about: true } : {}), ...(l.runs ? { runs } : {}) };
+  }
   const resorts = RESORTS.map((r, i) => {
     let c = r.csc ? csc.get(r.csc) : undefined;
     // A Vail Resorts mountain: its own report, shaped like Colorado Ski Country's.
@@ -1206,7 +1245,7 @@ export async function buildReport({ region: R = REGIONS.CO, fetch: fetchFn = fet
     const live = Boolean(c);
     const p = planned[r.id] ?? {};
     const facts = live
-      ? { live, isOpen: c.isOpen, open: c.open, close: c.close, note: c.note, report: withLiveLifts(c.report, liftsById[r.id]) }
+      ? { live, isOpen: c.isOpen, open: c.open, close: c.close, note: c.note, report: withMountainSize(withLiveLifts(c.report, liftsById[r.id]), mountainSize(r.id)) }
       : { live, isOpen: false, open: inSeason(p.open, season), close: inSeason(p.close, season), when: p.when, opened: p.opened, reopen: p.reopen, note: p.note };
     // Vail's pages say what's open but not their season dates: keep the announced ones. (And a resort
     // whose own page has gone quiet keeps its announced status: Wolf Creek's, reopening after a closure.)
@@ -1214,7 +1253,7 @@ export async function buildReport({ region: R = REGIONS.CO, fetch: fetchFn = fet
     if (c?.vail || c?.own) Object.assign(facts, { open: inSeason((c?.vail && vail[r.id]?.opening) || p.open, season), close: inSeason(p.close, season), when: p.when, opened: p.opened, reopen: p.reopen });
     // A report from a closed resort is usually last season's leftovers.
     // (Vail Resorts' own reports are current even before opening day: keep those.)
-    const report = live && (c.isOpen || c.vail || c.own) ? saneReport(freshSnow(withLiveLifts(sameReport(c.report, prevResorts[r.id]?.report, now), liftsById[r.id]), now), c.isOpen) : null;
+    const report = live && (c.isOpen || c.vail || c.own) ? withMountainSize(saneReport(freshSnow(withLiveLifts(sameReport(c.report, prevResorts[r.id]?.report, now), liftsById[r.id]), now), c.isOpen), mountainSize(r.id)) : null;
     return {
       id: r.id,
       name: r.name,

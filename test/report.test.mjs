@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { blendForecast, buildReport, durationHours, nwsSnowHours, parseCsc, seasonOf, spread, statusFor, CSC_FEED } from '../src/report.js';
+import { blendForecast, buildReport, durationHours, nwsSnowHours, parseCsc, seasonOf, spread, statusFor, withMountainSize, CSC_FEED } from '../src/report.js';
 import { MODELS, snowHours, snowRatio } from '../src/models.js';
 import { RESORTS } from '../src/resorts.js';
 
@@ -398,4 +398,15 @@ test("snowLog: a closed resort's 0″ isn't logged, and 0″ days from before it
   const prev = [{ date: '2026-11-17', snow: 0, model: 5 }, { date: '2026-11-18', snow: 3, model: 2 }];
   const log = snowLog(prev, '2026-11-20', null, {}, { open: true, openedOn: '2026-11-20' });
   assert.deepEqual(log.map((e) => e.date), ['2026-11-18']);
+});
+
+test('a feed listing only the open part: the mountain size from its trail map, marked about (Beaver Creek, Nov 30, 2026)', () => {
+  // Its feed listed the 4 lifts and 2 runs it was running: "4 of 4 lifts · 2 of 2 runs", 100% open.
+  const report = { lifts: { open: 4, total: 4 }, trails: { open: 2, total: 2 } };
+  const sized = withMountainSize(report, { lifts: 25, runs: 156 });
+  assert.deepEqual(sized.lifts, { open: 4, total: 25, about: true });
+  assert.deepEqual(sized.trails, { open: 2, total: 156, about: true });
+  assert.equal(statusFor({ live: true, isOpen: true, report: sized }, '2026-11-30').detail, '4 of ~25 lifts · 2 of ~156 runs');
+  // A whole-mountain feed keeps its own totals (Vail: 31 lifts, the map 30).
+  assert.deepEqual(withMountainSize({ lifts: { open: 9, total: 31 } }, { lifts: 30, runs: 300 }).lifts, { open: 9, total: 31 });
 });

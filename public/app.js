@@ -1,6 +1,8 @@
 import { createSnowMap, CREDITS, satTile, SNOW_RAMP, SNOW_COLOR, CAST_AMOUNTS } from './map.js?v=__V__';
 import { weatherIcon, UI } from './icons.js?v=__V__';
 import * as V from './views.js?v=__V__';
+// A total that's the mountain's size from its trail map, not its own feed's (src/report.js withMountainSize): ~25.
+const tot = (x) => `${x.about ? '~' : ''}${x.total}`;
 
 // One data file per state (data/co.json, data/ut.json…), plus an index of states for the picker.
 const dataUrl = (code) => `data/${code.toLowerCase()}.json`;
@@ -690,7 +692,7 @@ function rowSub(r) {
   const s = r.status;
   if (s.state !== 'open') return s.label;
   const lifts = r.report?.lifts;
-  return ['Open', lifts?.total ? `${lifts.open} of ${lifts.total} lifts` : null, s.pct != null ? `${s.pct}% of runs` : null].filter(Boolean).join(' · ');
+  return ['Open', lifts?.total ? `${lifts.open} of ${tot(lifts)} lifts` : null, s.pct != null ? `${s.pct}% of runs` : null].filter(Boolean).join(' · ');
 }
 
 // Snow by day, like a ski app's list but both ways: the last 5 days (what fell, model estimates; the
@@ -810,7 +812,7 @@ function cardSub(r) {
   const s = r.status;
   const lifts = r.report?.lifts ?? (r.lifts?.total ? { open: r.lifts.open, total: r.lifts.total } : null);
   const parts = s.state === 'open'
-    ? [lifts?.total ? `${lifts.open}/${lifts.total} lifts` : null, r.report?.trails?.total ? `${r.report.trails.open}/${r.report.trails.total} runs` : null]
+    ? [lifts?.total ? `${lifts.open}/${tot(lifts)} lifts` : null, r.report?.trails?.total ? `${r.report.trails.open}/${tot(r.report.trails)} runs` : null]
     : [seasonText(r, state.data.today) || null];
   return [...parts, PASS_NAMES[passOf(r)] !== 'Other' ? PASS_NAMES[passOf(r)] : null].filter(Boolean).join(' · ');
 }
@@ -840,7 +842,7 @@ function renderList() {
     const LABEL = { new24: '24 hr', past72: 'Last 3d', past7: 'Last 7d', next24: 'By morning', next72: 'Next 3d', season: 'Pack' };
     const base = valueFor(r, 'base');
     const third = open
-      ? { text: lifts ? (lifts.total ? `${lifts.open}/${lifts.total}` : `${lifts.open}`) : '–', label: 'Lifts', on: false }
+      ? { text: lifts ? (lifts.total ? `${lifts.open}/${tot(lifts)}` : `${lifts.open}`) : '–', label: 'Lifts', on: false }
       : lead === 'season'
         ? { text: valueFor(r, 'next72').text, label: 'Next 3d', on: false }
         : { text: valueFor(r, 'season').text, label: 'Pack', on: state.metric === 'season' };
@@ -970,25 +972,25 @@ function renderDetail(r) {
   // is open, then the lifts and open runs as lists, collapsed.
   const liftCount = L ? (!L.open && !L.hold && !L.scheduled && L.ranToday
     ? `closed for the night · ${L.ranToday} ran today`
-    : `${L.open} of ${L.total} open${L.hold ? ` · ${L.hold} on hold` : ''}${L.scheduled ? ` · ${L.scheduled} scheduled` : ''}`) : '';
+    : `${L.open} of ${tot(L)} open${L.hold ? ` · ${L.hold} on hold` : ''}${L.scheduled ? ` · ${L.scheduled} scheduled` : ''}`) : '';
   // The counts and the lists in one: each bar opens to its list (every lift with its status and hours;
   // the open runs by area), where the resort publishes one.
-  const bar = (label, open, total) => `<span class="meter"><span>${label}</span><b>${open} of ${total}</b>
+  const bar = (label, open, total, approx) => `<span class="meter"><span>${label}</span><b>${open} of ${approx ? '~' : ''}${total}</b>
       <i style="--pct:${Math.max(open ? 2 : 0, Math.round((open / total) * 100))}%"></i></span>`;
   const liftTotal = rep?.lifts?.total || L?.total;
   const liftOpen = rep?.lifts?.total ? rep.lifts.open ?? 0 : L ? Math.max(L.open + (L.hold ?? 0), L.ranToday ?? 0) : 0;
-  const liftsBlock = !liftTotal ? '' : L ? `<details class="meter-more"><summary>${bar('Lifts', liftOpen, liftTotal)}</summary>
+  const liftsBlock = !liftTotal ? '' : L ? `<details class="meter-more"><summary>${bar('Lifts', liftOpen, liftTotal, rep?.lifts?.total ? rep.lifts.about : L?.about)}</summary>
       <p class="meter-note">${esc(liftCount)}</p>
-      <ul class="lifts">${[...activeLifts, ...closedLifts].map(liftRow).join('')}</ul></details>` : `<div class="meter-plain">${bar('Lifts', liftOpen, liftTotal)}</div>`;
+      <ul class="lifts">${[...activeLifts, ...closedLifts].map(liftRow).join('')}</ul></details>` : `<div class="meter-plain">${bar('Lifts', liftOpen, liftTotal, rep?.lifts?.total ? rep.lifts.about : L?.about)}</div>`;
   const runTotal = rep?.trails?.total;
-  const runsBlock = !runTotal ? '' : runList.length ? `<details class="meter-more"><summary>${bar('Runs', rep.trails.open ?? 0, runTotal)}</summary>
-      <ul class="lifts runs">${runRows}</ul></details>` : `<div class="meter-plain">${bar('Runs', rep.trails.open ?? 0, runTotal)}</div>`;
+  const runsBlock = !runTotal ? '' : runList.length ? `<details class="meter-more"><summary>${bar('Runs', rep.trails.open ?? 0, runTotal, rep.trails.about)}</summary>
+      <ul class="lifts runs">${runRows}</ul></details>` : `<div class="meter-plain">${bar('Runs', rep.trails.open ?? 0, runTotal, rep.trails.about)}</div>`;
   const known = Boolean(r.lifts?.runList || L);
   const liftSection = `
     <h3 class="section">Open terrain</h3>
     <div class="trail-map" data-trail="${esc(r.id)}" role="img" aria-label="Trail map of ${esc(r.name)}${known ? ', open runs and lifts highlighted' : ''}"></div>
     <p class="trail-pick" aria-live="polite"></p>
-    <p class="trail-key"><span class="tk-lv lv-green"></span>easiest <span class="tk-lv lv-blue"></span>intermediate <span class="tk-lv lv-black"></span>advanced <span class="tk-lv lv-double"></span>expert <span class="tk tk-lift"></span>lift${known ? '' : ' · open runs not published'}</p>
+    <p class="trail-key"><span class="tk-lv lv-green"></span>easiest <span class="tk-lv lv-blue"></span>intermediate <span class="tk-lv lv-black"></span>advanced <span class="tk-lv lv-double"></span>expert <span class="tk-rail" aria-hidden="true"></span> <span class="tk tk-lift"></span>lift${known ? '' : ' · open runs not published'}</p>
     ${liftsBlock}
     ${runsBlock}
     ${L ? `<p class="source">Checked ${esc(clock(L.checked))}${recent(L.updated) ? ` · changed ${esc(timeAgo(L.updated))}` : ''}</p>` : ''}`;
@@ -1096,9 +1098,9 @@ async function trailMap(r) {
   // Closed runs (and lifts) fade only where most of the open ones were found on the map by name: where
   // the map names them differently (Palisades, Nov 30, 2026: 37 of 96), fading the rest would show
   // open runs as closed. Then the ones found are bold and the rest stay as they are.
-  const found = (open, items) => { const names = items.map((x) => x.n).filter(Boolean); return open.length ? open.filter((o) => names.some((n) => isOpenName(n, [o]))).length / open.length : 1; };
+  const found = (open, items, loose = false) => { const names = items.map((x) => x.n).filter(Boolean); return open.length ? open.filter((o) => names.some((n) => isOpenName(n, [o], loose))).length / open.length : 1; };
   const runsKnown = Array.isArray(r.lifts?.runList) && found(openRuns, data.runs) >= 0.7;
-  const liftsKnown = Boolean(r.lifts?.lifts?.length) && found(openLifts, data.lifts) >= 0.7;
+  const liftsKnown = Boolean(r.lifts?.lifts?.length) && found(openLifts, data.lifts, true) >= 0.7;
   const runsPartly = Array.isArray(r.lifts?.runList) && !runsKnown;
   if (runsPartly || (r.lifts?.lifts?.length && !liftsKnown)) {
     const key = el.parentElement.querySelector('.trail-key');
@@ -1110,7 +1112,7 @@ async function trailMap(r) {
   // Open terrain as one connected network (public/views.js servedTerrain): the resort's open runs and
   // lifts in service, and the unnamed connectors between them, so no open run seems to stop short of
   // a lift. Closed (or unknown) underneath, open on top.
-  const served = V.servedTerrain(data.runs, data.lifts, (n) => (runsKnown || runsPartly) && isOpenName(n, openRuns), (n) => isOpenName(n, openLifts));
+  const served = V.servedTerrain(data.runs, data.lifts, (n) => (runsKnown || runsPartly) && isOpenName(n, openRuns), (n) => isOpenName(n, openLifts, true));
   // And every open run joined up both ways: down to the bottom of a lift in service, and up from the top
   // of one. Where nothing open shows the way, the shortest one through the trails (views.js waysThrough),
   // just that stretch.
@@ -1118,20 +1120,37 @@ async function trailMap(r) {
   const ridesDown = (l) => ['gondola', 'cable_car', 'mixed_lift', 'funicular'].includes(l.t);
   const ways = runsKnown || runsPartly ? V.waysThrough(data.runs, served.runs, [...inService.map((l) => l.c[0]), ...inService.filter(ridesDown).map((l) => l.c.at(-1))], inService.map((l) => l.c.at(-1))) : [];
   const through = new Set(ways.map((w) => w.seg));
+  // Expert runs as a double line, two rails like the trail map's ◆◆ (a wider line, the ground showing
+  // down its middle), so they read apart from advanced at a glance, open or closed. (Not dashed: dashes
+  // are closed lifts.)
+  const ground = isDarkTheme() ? '#23272d' : '#ffffff';
+  const runLine = (c, level, color, { weight, opacity }) => {
+    if (level !== 'double') return Lf.polyline(c, { color, weight, opacity, interactive: false }).addTo(map);
+    const open = weight >= 4;
+    const layer = Lf.polyline(c, { color, weight: open ? 7 : 4.5, opacity: open ? opacity : Math.max(opacity, 0.5), interactive: false }).addTo(map);
+    Lf.polyline(c, { color: ground, weight: open ? 2.6 : 1.7, opacity: 1, interactive: false }).addTo(map);
+    return layer;
+  };
+  // Advanced and expert as the resort marks them (its feed's levels, src/lifts.js summarizeLifts), over
+  // the trail map's own, which leaves most expert runs as plain advanced.
+  const ownLv = r.lifts?.levels && { black: r.lifts.levels.black.map(nameParts), double: r.lifts.levels.double.map(nameParts) };
+  const levels = data.runs.map((run) => (!ownLv || !run.n || ['green', 'park'].includes(run.l) ? run.l
+    : isOpenName(run.n, ownLv.double) ? 'double' : run.l === 'double' && isOpenName(run.n, ownLv.black) ? 'black' : run.l));
   const drawn = data.runs.map((run, i) => ({ run, open: served.runs[i], i })).sort((a, b) => a.open - b.open);
   for (const { run, open, i: ri } of drawn) {
     // (Black and expert runs light on the dark theme's relief, so they show.)
-    const color = (isDarkTheme() && ['black', 'double'].includes(run.l)) ? '#dfe5ec' : TRAIL_COLOR[run.l] ?? '#7a8594';
-    const layer = Lf.polyline(run.c, runsKnown
-      ? { color, weight: open ? 4 : 2, opacity: open ? 1 : 0.28, dashArray: run.l === 'double' && open ? '6 4' : null, interactive: false }
-      : { color, weight: open ? 4 : 2.5, opacity: open ? 1 : 0.8, dashArray: run.l === 'double' ? '6 4' : null, interactive: false }).addTo(map);
-    items.push({ kind: 'run', name: run.n, level: run.l, open, known: runsKnown || open, through: !open && through.has(ri), color, c: run.c, layer });
+    const color = (isDarkTheme() && ['black', 'double'].includes(levels[ri])) ? '#dfe5ec' : TRAIL_COLOR[levels[ri]] ?? '#7a8594';
+    const layer = runLine(run.c, levels[ri], color, runsKnown
+      ? { weight: open ? 4 : 2, opacity: open ? 1 : 0.28 }
+      : { weight: open ? 4 : 2.5, opacity: open ? 1 : 0.8 });
+    items.push({ kind: 'run', name: run.n, level: levels[ri], open, known: runsKnown || open, through: !open && through.has(ri), color, c: run.c, layer });
     bounds.push(...run.c);
   }
   for (const w of ways) {
     const run = data.runs[w.seg];
-    const color = (isDarkTheme() && ['black', 'double'].includes(run.l)) ? '#dfe5ec' : TRAIL_COLOR[run.l] ?? '#7a8594';
-    Lf.polyline(run.c.slice(w.from, w.to + 1), { color, weight: 4, opacity: 1, interactive: false }).addTo(map);
+    const lv = levels[w.seg];
+    const color = (isDarkTheme() && ['black', 'double'].includes(lv)) ? '#dfe5ec' : TRAIL_COLOR[lv] ?? '#7a8594';
+    runLine(run.c.slice(w.from, w.to + 1), lv, color, { weight: 4, opacity: 1 });
   }
   const liftColor = isDarkTheme() ? '#ff6b6b' : '#d43a3a';
   for (const [li, lift] of data.lifts.entries()) {
@@ -1223,7 +1242,7 @@ async function trailMap(r) {
       if (own?.groomed) words.push('groomed');
     } else {
       words.push(LIFT_TYPES[it.type] ?? 'lift');
-      const own = (r.lifts?.lifts ?? []).find((l) => isOpenName(it.name, [nameParts(l.name)]));
+      const own = (r.lifts?.lifts ?? []).find((l) => isOpenName(it.name, [nameParts(l.name)], true));
       if (own) words.push(own.status === 'closed' && ranToday.has(own.name) ? 'ran today' : ({ open: 'open', hold: 'on hold', scheduled: 'scheduled', closed: 'closed' })[own.status] ?? own.status);
       else if (it.known) words.push(it.open ? 'open' : 'closed');
       if (own?.hours && own.status !== 'closed') words.push(own.hours);
@@ -1540,7 +1559,7 @@ function dayScore(r, which) {
   if (fresh >= 1) reasons.push(`${inches(fresh)} fresh`);
   if (during >= 1) reasons.push(`${inches(during)} more during the day`);
   if (runs != null) reasons.push(`${Math.round(runs * 100)}% of runs open`);
-  else if (lifts) reasons.push(`${lifts.open} of ${lifts.total} lifts`);
+  else if (lifts) reasons.push(`${lifts.open} of ${tot(lifts)} lifts`);
   if (day.sky) reasons.push(`${day.sky.replace(/^Chance /, '').replace(/ Showers.*/, ' showers')}, ${deg(hi)}`);
   if (wind) reasons.push(wind >= 25 ? `windy (${windNum(wind)} ${windUnit()})` : wind >= 15 ? `breezy (${windNum(wind)} ${windUnit()})` : 'light wind');
   if (base) reasons.push(`${inches(base)} base`);
@@ -2632,7 +2651,7 @@ function startMap() {
     // Aspen Mountain to the right, Highlands (the lower one) below. A-Basin, Keystone and Breck stacked
     // to the right in that order, as their dots run north to south (always: it reads easiest), and
     // Copper, west of them, to the left, so it never takes a place in that stack.
-    labelSides: { snowmass: 'W', buttermilk: 'W', 'aspen-mountain': 'E', 'aspen-highlands': 'S', 'arapahoe-basin': 'E', keystone: 'E', breckenridge: 'E', 'copper-mountain': 'W' },
+    labelSides: { snowmass: 'W', buttermilk: 'W', 'aspen-mountain': 'E', 'aspen-highlands': 'S', 'arapahoe-basin': 'E', keystone: 'E', breckenridge: 'ES', 'copper-mountain': 'W' },
   });
   if (useInset) {
     insetEl = document.createElement('div');
