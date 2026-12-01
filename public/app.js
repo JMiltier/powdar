@@ -1111,15 +1111,27 @@ async function trailMap(r) {
   // lifts in service, and the unnamed connectors between them, so no open run seems to stop short of
   // a lift. Closed (or unknown) underneath, open on top.
   const served = V.servedTerrain(data.runs, data.lifts, (n) => (runsKnown || runsPartly) && isOpenName(n, openRuns), (n) => isOpenName(n, openLifts));
-  const drawn = data.runs.map((run, i) => ({ run, open: served.runs[i] })).sort((a, b) => a.open - b.open);
-  for (const { run, open } of drawn) {
+  // And every open run joined up both ways: down to the bottom of a lift in service, and up from the top
+  // of one. Where nothing open shows the way, the shortest one through the trails (views.js waysThrough),
+  // just that stretch.
+  const inService = data.lifts.filter((_, i) => served.lifts[i]);
+  const ridesDown = (l) => ['gondola', 'cable_car', 'mixed_lift', 'funicular'].includes(l.t);
+  const ways = runsKnown || runsPartly ? V.waysThrough(data.runs, served.runs, [...inService.map((l) => l.c[0]), ...inService.filter(ridesDown).map((l) => l.c.at(-1))], inService.map((l) => l.c.at(-1))) : [];
+  const through = new Set(ways.map((w) => w.seg));
+  const drawn = data.runs.map((run, i) => ({ run, open: served.runs[i], i })).sort((a, b) => a.open - b.open);
+  for (const { run, open, i: ri } of drawn) {
     // (Black and expert runs light on the dark theme's relief, so they show.)
     const color = (isDarkTheme() && ['black', 'double'].includes(run.l)) ? '#dfe5ec' : TRAIL_COLOR[run.l] ?? '#7a8594';
     const layer = Lf.polyline(run.c, runsKnown
       ? { color, weight: open ? 4 : 2, opacity: open ? 1 : 0.28, dashArray: run.l === 'double' && open ? '6 4' : null, interactive: false }
       : { color, weight: open ? 4 : 2.5, opacity: open ? 1 : 0.8, dashArray: run.l === 'double' ? '6 4' : null, interactive: false }).addTo(map);
-    items.push({ kind: 'run', name: run.n, level: run.l, open, known: runsKnown || open, color, c: run.c, layer });
+    items.push({ kind: 'run', name: run.n, level: run.l, open, known: runsKnown || open, through: !open && through.has(ri), color, c: run.c, layer });
     bounds.push(...run.c);
+  }
+  for (const w of ways) {
+    const run = data.runs[w.seg];
+    const color = (isDarkTheme() && ['black', 'double'].includes(run.l)) ? '#dfe5ec' : TRAIL_COLOR[run.l] ?? '#7a8594';
+    Lf.polyline(run.c.slice(w.from, w.to + 1), { color, weight: 4, opacity: 1, interactive: false }).addTo(map);
   }
   const liftColor = isDarkTheme() ? '#ff6b6b' : '#d43a3a';
   for (const [li, lift] of data.lifts.entries()) {
@@ -1206,7 +1218,8 @@ async function trailMap(r) {
     if (it.kind === 'run') {
       if (LEVEL_NAMES[it.level]) words.push(LEVEL_NAMES[it.level]);
       const own = (r.lifts?.runList ?? []).find((x) => isOpenName(it.name, [nameParts(x.name)]));
-      if (it.known) words.push(it.open ? 'open' : 'closed');
+      if (it.through) words.push('way to the lift open');
+      else if (it.known) words.push(it.open ? 'open' : 'closed');
       if (own?.groomed) words.push('groomed');
     } else {
       words.push(LIFT_TYPES[it.type] ?? 'lift');

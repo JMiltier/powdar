@@ -114,3 +114,18 @@ test('trail map: unnamed connectors between open terrain open too; named closed 
   // The lift not running: the connector has nothing at its bottom, so it stays closed.
   assert.deepEqual(servedTerrain(runs, lifts, (n) => n === 'Schoolmarm', () => false).runs, [true, false, false, false]);
 });
+
+test('trail map: an open run that ends short of a lift gets the shortest way down to one opened, only that stretch', async () => {
+  const { waysThrough } = await import('../public/views.js');
+  // An open run ends at a junction; a named closed run carries on to the lift bottom, past it to more.
+  const runs = [
+    { n: 'Spring Dipper', c: [[39.560, -105.940], [39.565, -105.945]] },
+    { n: 'Last Chance', c: [[39.565, -105.945], [39.567, -105.950], [39.569, -105.955], [39.575, -105.965]] },
+    { n: 'Flying Dutchman', c: [[39.565, -105.945], [39.560, -105.960]] },
+  ];
+  const liftBottom = [39.569, -105.955];
+  const ways = waysThrough(runs, [true, false, false], [liftBottom], [[39.560, -105.940]]);
+  assert.deepEqual(ways, [{ seg: 1, from: 0, to: 2 }]); // Last Chance to the lift, not beyond; not Flying Dutchman
+  // Already joined up: nothing to open.
+  assert.deepEqual(waysThrough(runs, [true, true, false], [liftBottom], [[39.560, -105.940]]), []);
+});

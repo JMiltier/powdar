@@ -279,3 +279,106 @@ export function servedTerrain(runs, lifts, runOpen, liftOn) {
   }
   return { runs: R, lifts: Lo, inferred };
 }
+
+// Every open run has to lead somewhere: downhill to a lift in service (or onto an open run that does),
+// and down from a lift in service to its own top. Where the open runs and connectors don't show that
+// (the way down to Keystone's Ruby Express crosses a run its list doesn't name, Nov 30, 2026), the
+// shortest way through the trail network is opened: along open runs first, then unnamed pieces, named
+// closed runs only where nothing else joins up, and only the stretch actually used. Runs are drawn
+// downhill; going against that costs four times as much (the odd one drawn backwards).
+// Lifts are drawn bottom to top: the way down from a run ends at a lift's bottom (or the top of a
+// gondola or tram, which rides down: early season at Vail, the way home), the way up to it starts at a
+// lift's top. → [{ seg: run index, from: vertex, to: vertex }]: the stretches to draw open.
+export function waysThrough(runs, open, liftBottoms, liftTops = []) {
+  const meters = (p, q) => Math.hypot((p[0] - q[0]) * 111_000, (p[1] - q[1]) * 111_000 * Math.cos((p[0] * Math.PI) / 180));
+  const NEAR = 35;
+  // Every vertex; vertices this close are one junction (a grid of ~25 m cells to find neighbors).
+  const verts = runs.flatMap((r, s) => r.c.map((p, k) => ({ p, s, k })));
+  const parent = verts.map((_, i) => i);
+  const find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  const key = (p) => [Math.floor(p[0] / 0.00025), Math.floor(p[1] / 0.0003)];
+  const grid = new Map();
+  verts.forEach((v, i) => {
+    const [a, b] = key(v.p);
+    for (let x = a - 1; x <= a + 1; x++) for (let y = b - 1; y <= b + 1; y++) {
+      for (const j of grid.get(`${x},${y}`) ?? []) if (meters(v.p, verts[j].p) <= NEAR) parent[find(i)] = find(j);
+    }
+    const g = `${a},${b}`;
+    if (!grid.has(g)) grid.set(g, []);
+    grid.get(g).push(i);
+  });
+  const id = new Map();
+  let at = 0;
+  verts.forEach((v) => { v.node = find(verts.indexOf(v)); });
+  for (const v of verts) if (!id.has(v.node)) id.set(v.node, at++);
+  const nodeOf = new Map(verts.map((v) => [`${v.s}:${v.k}`, id.get(v.node)]));
+  // Edges both ways: downhill at its length (less on open runs, unnamed pieces), uphill four times that.
+  const out = Array.from({ length: at }, () => []);
+  const into = Array.from({ length: at }, () => []);
+  runs.forEach((r, s) => {
+    const weight = open[s] ? 0.15 : r.n ? 1 : 0.6;
+    for (let k = 0; k < r.c.length - 1; k++) {
+      const a = nodeOf.get(`${s}:${k}`);
+      const b = nodeOf.get(`${s}:${k + 1}`);
+      if (a === b) continue;
+      const len = meters(r.c[k], r.c[k + 1]) * weight;
+      const e = { s, k };
+      out[a].push({ to: b, cost: len, e }); out[b].push({ to: a, cost: len * 4, e });
+      into[b].push({ to: a, cost: len, e }); into[a].push({ to: b, cost: len * 4, e });
+    }
+  });
+  const nodesNear = (pts) => { const set = new Set(); for (const v of verts) if (pts.some((q) => meters(v.p, q) <= NEAR)) set.add(id.get(v.node)); return set; };
+  const bottoms = nodesNear(liftBottoms);
+  const tops = nodesNear(liftTops);
+  // Shortest way from a node to any target, over out (downhill) or into (uphill) edges, within ~4 km.
+  function route(start, edges, isTarget, skip) {
+    if (isTarget(start)) return [];
+    const dist = new Map([[start, 0]]);
+    const via = new Map();
+    const heap = [[0, start]];
+    while (heap.length) {
+      heap.sort((x, y) => x[0] - y[0]);
+      const [d, n] = heap.shift();
+      if (d > (dist.get(n) ?? Infinity) || d > 1500) continue; // (further than that over closed runs: likely a ride down instead)
+      if (isTarget(n)) { const path = []; for (let m = n; via.has(m); m = via.get(m).from) path.push(via.get(m).e); return path; }
+      for (const { to, cost, e } of edges[n]) {
+        if (e.s === skip) continue; // (never back over the run itself)
+        const nd = d + cost;
+        if (nd < (dist.get(to) ?? Infinity)) { dist.set(to, nd); via.set(to, { from: n, e }); heap.push([nd, to]); }
+      }
+    }
+    return null;
+  }
+  const opened = new Set(); // "s:k" edges opened by a way through
+  const openNodes = (lifts) => {
+    const set = new Set(lifts);
+    runs.forEach((r, s) => { if (open[s]) r.c.forEach((_, k) => set.add(nodeOf.get(`${s}:${k}`))); });
+    for (const e of opened) { const [s, k] = e.split(':').map(Number); set.add(nodeOf.get(`${s}:${k}`)); set.add(nodeOf.get(`${s}:${k + 1}`)); }
+    return set;
+  };
+  for (let s = 0; s < runs.length; s++) {
+    if (!open[s]) continue;
+    const r = runs[s];
+    const mine = new Set(r.c.map((_, k) => nodeOf.get(`${s}:${k}`)));
+    // (Its own points don't count as somewhere to get to.)
+    for (const [startK, edges, lifts] of [[r.c.length - 1, out, bottoms], [0, into, tops]]) {
+      const targets = openNodes(lifts);
+      const start = nodeOf.get(`${s}:${startK}`);
+      const isTarget = (n) => targets.has(n) && (!mine.has(n) || lifts.has(n) || runs.some((o, j) => j !== s && open[j] && o.c.some((_, k) => nodeOf.get(`${j}:${k}`) === n)));
+      const path = route(start, edges, isTarget, s);
+      for (const e of path ?? []) if (!open[e.s]) opened.add(`${e.s}:${e.k}`);
+    }
+  }
+  // Contiguous stretches per run.
+  const bySeg = new Map();
+  for (const e of opened) { const [s, k] = e.split(':').map(Number); if (!bySeg.has(s)) bySeg.set(s, []); bySeg.get(s).push(k); }
+  const ways = [];
+  for (const [s, ks] of bySeg) {
+    ks.sort((a, b) => a - b);
+    let from = ks[0];
+    for (let i = 1; i <= ks.length; i++) {
+      if (i === ks.length || ks[i] !== ks[i - 1] + 1) { ways.push({ seg: s, from, to: ks[i - 1] + 1 }); from = ks[i]; }
+    }
+  }
+  return ways;
+}

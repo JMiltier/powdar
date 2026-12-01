@@ -108,8 +108,10 @@ for (const r of resorts) {
     n: f.p.name ?? null, l: LEVEL[f.p.difficulty] ?? null, ...(f.p.grooming && f.p.grooming !== 'backcountry' ? {} : {}),
     c: simplify(c).map(([lon, lat]) => [r5(lat), r5(lon)]),
   }))).filter((x) => x.c.length >= 2);
+  // (Lifts bottom to top, by their own elevations: the trail map's ways down end at a lift's bottom.)
+  const upward = (c) => (c.length > 1 && c[0].length >= 3 && c.at(-1).length >= 3 && c[0][2] > c.at(-1)[2] ? [...c].reverse() : c);
   const lifts = pick('lifts').flatMap((f) => f.segs.map((c) => ({
-    n: f.p.name ?? null, t: f.p.liftType ?? null, c: simplify(c).map(([lon, lat]) => [r5(lat), r5(lon)]),
+    n: f.p.name ?? null, t: f.p.liftType ?? null, c: simplify(upward(c)).map(([lon, lat]) => [r5(lat), r5(lon)]),
   })));
   // The curated names (src/trail-labels.js) at their lift's end: its lowest point for a base village,
   // its highest for an area at the top (by the lifts' own elevations).
@@ -120,7 +122,10 @@ for (const r of resorts) {
     const at = pts.reduce((m, pt) => ((end === 'top' ? pt[2] > m[2] : pt[2] < m[2]) ? pt : m));
     labels.push({ n, k: end === 'bottom' ? 'base' : 'area', c: [r5(at[1]), r5(at[0])] });
   }
-  const json = JSON.stringify({ area: best.e.name, runs, lifts, ...(labels.length ? { labels } : {}) });
+  // (The places already found stay until a new list replaces them: Overpass is often busy.)
+  const url = new URL(`../public/trails/${r.id}.json`, import.meta.url);
+  const before = existsSync(url) ? JSON.parse((await import('node:fs')).readFileSync(url, 'utf8')) : null;
+  const json = JSON.stringify({ area: best.e.name, runs, lifts, ...(labels.length ? { labels } : {}), ...(before?.places ? { places: before.places } : {}) });
   total += json.length;
   await writeFile(new URL(`../public/trails/${r.id}.json`, import.meta.url), json);
   console.log(`  ${r.id.padEnd(20)} ${String(best.e.name).padEnd(28)} ${best.d.toFixed(1)} km  runs ${runs.length}  lifts ${lifts.length}  ${(json.length / 1024).toFixed(0)} KB`);
