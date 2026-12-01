@@ -1281,5 +1281,9 @@ body.west-open #filter-btn { display: none; }
 .trail-place span { left: 8px; font: 600 11px/1 system-ui, sans-serif; color: var(--map-text); letter-spacing: 0.01em;
   text-shadow: 0 0 3px var(--map-halo), 0 0 3px var(--map-halo), 0 0 3px var(--map-halo); }
 .trail-place.tp-left span { left: auto; right: 8px; }
+.trail-place.tp-above span { left: 0; top: -13px; transform: translate(-50%, -50%); }
+.trail-place.tp-below span { left: 0; top: 13px; transform: translate(-50%, -50%); }
+.trail-place .tp-top { left: -4px; width: 8px; height: 8px; border: 1.5px solid var(--map-halo); border-radius: 50%; background: var(--map-text); box-sizing: border-box; }
+.trail-place.tp-base span, .trail-place.tp-top span { font-size: 12px; font-weight: 700; }
 .trail-place.tp-town span, .trail-place.tp-village span { font-size: 12px; font-weight: 700; }
 .trail-place.tp-peak span { font-weight: 500; font-style: italic; opacity: 0.9; }

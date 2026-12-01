@@ -114,3 +114,5 @@ months (`~/Library/Application Support/Powdar/archive`), for checking a change a
 Each resort page draws the resort's runs and lifts (`public/trails/<id>.json`) from OpenSkiMap's export
 of OpenStreetMap ski data (© OpenStreetMap contributors, ODbL), with the open ones from the resort's live
 feeds picked out by name. Refresh once a season, or when a resort adds terrain: `node scripts/trails.mjs`.
+The bigger resorts' base villages and lift-top areas ("River Run", "Mid-Vail", "Eagle's Nest") are curated in
+`src/trail-labels.js`, each tied to the bottom or top of a named lift; check new ones against the resort's own map.

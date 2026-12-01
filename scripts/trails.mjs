@@ -11,6 +11,8 @@ import { execFileSync } from 'node:child_process';
 import { RESORTS } from '../src/resorts.js';
 import { UT_RESORTS } from '../src/resorts-ut.js';
 import { TAHOE_RESORTS, MAMMOTH_RESORTS, SOCAL_RESORTS } from '../src/resorts-ca.js';
+import { TRAIL_LABELS } from '../src/trail-labels.js';
+import { nameParts, isOpenName } from '../public/views.js';
 
 const DIR = '/tmp/osm';
 const SRC = 'https://tiles.openskimap.org/geojson';
@@ -109,7 +111,16 @@ for (const r of resorts) {
   const lifts = pick('lifts').flatMap((f) => f.segs.map((c) => ({
     n: f.p.name ?? null, t: f.p.liftType ?? null, c: simplify(c).map(([lon, lat]) => [r5(lat), r5(lon)]),
   })));
-  const json = JSON.stringify({ area: best.e.name, runs, lifts });
+  // The curated names (src/trail-labels.js) at their lift's end: its lowest point for a base village,
+  // its highest for an area at the top (by the lifts' own elevations).
+  const labels = [];
+  for (const [n, end, liftName] of TRAIL_LABELS[r.id] ?? []) {
+    const pts = pick('lifts').filter((f) => isOpenName(f.p.name, [nameParts(liftName)])).flatMap((f) => f.segs.flat()).filter((pt) => pt.length >= 3);
+    if (!pts.length) { console.log(`  ${r.id}: no lift "${liftName}" for "${n}"`); continue; }
+    const at = pts.reduce((m, pt) => ((end === 'top' ? pt[2] > m[2] : pt[2] < m[2]) ? pt : m));
+    labels.push({ n, k: end === 'bottom' ? 'base' : 'area', c: [r5(at[1]), r5(at[0])] });
+  }
+  const json = JSON.stringify({ area: best.e.name, runs, lifts, ...(labels.length ? { labels } : {}) });
   total += json.length;
   await writeFile(new URL(`../public/trails/${r.id}.json`, import.meta.url), json);
   console.log(`  ${r.id.padEnd(20)} ${String(best.e.name).padEnd(28)} ${best.d.toFixed(1)} km  runs ${runs.length}  lifts ${lifts.length}  ${(json.length / 1024).toFixed(0)} KB`);

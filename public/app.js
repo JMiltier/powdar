@@ -1131,14 +1131,19 @@ async function trailMap(r) {
   // Landmarks for orientation: the towns, villages and neighborhoods around the resort and its named
   // peaks (scripts/trails.mjs), most important first, each where it fits without covering another (a
   // handful when the whole mountain shows; more once zoomed in). Never in the way of a tap.
-  const PLACE_RANK = { town: 0, village: 1, hamlet: 2, area: 3, peak: 4 };
-  const places = [...(data.places ?? [])].sort((a, b) => PLACE_RANK[a.k] - PLACE_RANK[b.k]);
+  // First the resort's own names (src/trail-labels.js): its base villages at the bottom of the lifts
+  // leaving them, its areas and lodges at the top of the lifts reaching them. Then the towns, villages and
+  // peaks around it, less any that repeat one of those names or sit right on it.
+  const PLACE_RANK = { base: 0, top: 1, town: 2, village: 3, hamlet: 4, area: 5, peak: 6 };
+  const own = (data.labels ?? []).map((x) => ({ n: x.n, k: x.k === 'base' ? 'base' : 'top', c: x.c }));
+  const dup = (p) => own.some((o) => nameParts(o.n).base === nameParts(p.n).base || Math.hypot((o.c[0] - p.c[0]) * 111, (o.c[1] - p.c[1]) * 85) < 0.4);
+  const places = [...own, ...(data.places ?? []).filter((p) => !dup(p))].sort((a, b) => PLACE_RANK[a.k] - PLACE_RANK[b.k]);
   const placeLayer = Lf.layerGroup().addTo(map);
   function drawPlaces() {
     placeLayer.clearLayers();
     const size = map.getSize();
     const taken = [];
-    const most = map.getZoom() > fit + 0.2 ? Infinity : 6;
+    const most = map.getZoom() > fit + 0.2 ? Infinity : 8;
     for (const p of places) {
       if (taken.length >= most) break;
       const pt = map.latLngToContainerPoint(p.c);
@@ -1147,12 +1152,19 @@ async function trailMap(r) {
       // another name: Breckenridge's town sits at the frame's edge.)
       const fits = (box) => box[0] >= 2 && box[2] <= size.x - 2 && box[1] >= 2 && box[3] <= size.y - 2
         && !taken.some((b) => b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1]);
-      const right = [pt.x - 6, pt.y - 9, pt.x + w, pt.y + 9];
-      const left = [pt.x - w, pt.y - 9, pt.x + 6, pt.y + 9];
-      const side = fits(right) ? 'right' : fits(left) ? 'left' : null;
+      // (Right of its mark first, then left, above, below: where the names crowd, as Vail's villages
+      // along the valley floor do on a phone.)
+      const name = w - 14;
+      const spots = {
+        right: [pt.x - 6, pt.y - 9, pt.x + w, pt.y + 9],
+        left: [pt.x - w, pt.y - 9, pt.x + 6, pt.y + 9],
+        above: [pt.x - name / 2 - 4, pt.y - 24, pt.x + name / 2 + 4, pt.y + 6],
+        below: [pt.x - name / 2 - 4, pt.y - 6, pt.x + name / 2 + 4, pt.y + 24],
+      };
+      const side = Object.keys(spots).find((k) => fits(spots[k]));
       if (!side) continue;
-      taken.push(side === 'right' ? right : left);
-      const mark = p.k === 'peak' ? '<i class="tp-peak">▲</i>' : '<i class="tp-dot"></i>';
+      taken.push(spots[side]);
+      const mark = p.k === 'peak' ? '<i class="tp-peak">▲</i>' : p.k === 'top' ? '<i class="tp-top"></i>' : '<i class="tp-dot"></i>';
       Lf.marker(p.c, { icon: Lf.divIcon({ className: `trail-place tp-${p.k} tp-${side}`, html: `${mark}<span>${esc(p.n)}</span>`, iconSize: [0, 0] }), interactive: false, keyboard: false }).addTo(placeLayer);
     }
   }
