@@ -990,7 +990,8 @@ function renderDetail(r) {
     <h3 class="section">Open terrain</h3>
     <div class="trail-map" data-trail="${esc(r.id)}" role="img" aria-label="Trail map of ${esc(r.name)}${known ? ', open runs and lifts highlighted' : ''}"></div>
     <p class="trail-pick" aria-live="polite"></p>
-    <p class="trail-key"><span class="tk-lv lv-green"></span>easiest <span class="tk-lv lv-blue"></span>intermediate <span class="tk-lv lv-black"></span>advanced <span class="tk-lv lv-double"></span>expert <span class="tk-rail" aria-hidden="true"></span> <span class="tk tk-lift"></span>lift${known ? '' : ' · open runs not published'}</p>
+    <p class="trail-key">${[['lv-green', 'easiest'], ['lv-blue', 'intermediate'], ['lv-black', 'advanced'], ['lv-double', 'expert'], ['tk-lift', 'lift']]
+      .map(([k, word]) => `<span class="tk-item"><i class="tk-line ${k}" aria-hidden="true"></i>${word}</span>`).join('')}${known ? '' : '<span>open runs not published</span>'}</p>
     ${liftsBlock}
     ${runsBlock}
     ${L ? `<p class="source">Checked ${esc(clock(L.checked))}${recent(L.updated) ? ` · changed ${esc(timeAgo(L.updated))}` : ''}</p>` : ''}`;
@@ -1116,7 +1117,7 @@ async function trailMap(r) {
   const runsPartly = Array.isArray(r.lifts?.runList) && !runsKnown;
   if (runsPartly || (r.lifts?.lifts?.length && !liftsKnown)) {
     const key = el.parentElement.querySelector('.trail-key');
-    if (key) key.insertAdjacentHTML('beforeend', ' · not every open run or lift could be placed on the map: bold ones are open');
+    if (key) key.insertAdjacentHTML('beforeend', '<span>not every open run or lift could be placed on the map: bold ones are open</span>');
   }
   // Everything drawn, kept for picking: { kind, name, level, open, c (lat/lons), layer }.
   const items = [];
