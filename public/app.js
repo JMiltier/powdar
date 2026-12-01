@@ -948,7 +948,6 @@ function renderDetail(r) {
     || rank(a) - rank(b) || a.name.localeCompare(b.name));
   const runRow = (x) => `<li class="run"><i class="run-lvl" role="img" aria-label="${LEVEL_WORDS[x.level] ?? 'Difficulty not given'}" title="${LEVEL_WORDS[x.level] ?? ''}">${levelIcon(x.level)}</i><span>${esc(x.name)}</span>${x.groomed ? '<small>groomed</small>' : ''}</li>`;
   const runRows = sortedRuns.map((x, i) => `${areas.length > 1 && (i === 0 || sortedRuns[i - 1].area !== x.area) ? `<li class="run-area">${esc(x.area ?? 'Other')}</li>` : ''}${runRow(x)}`).join('');
-  const runsOpen = runList.length ? `<details class="more-lifts open-runs"><summary>${runList.length} open run${runList.length === 1 ? '' : 's'}</summary><ul class="lifts runs">${runRows}</ul></details>` : '';
   // The snow report's numbers, on their own (the terrain is with the trail map, below).
   const report = rep && (rep.depth != null || rep.new24 != null || rep.new48 != null || rep.staleSince || rep.seasonTotal != null || rep.surface) ? `
     <h3 class="section">Snow report</h3>
@@ -972,17 +971,26 @@ function renderDetail(r) {
   const liftCount = L ? (!L.open && !L.hold && !L.scheduled && L.ranToday
     ? `closed for the night · ${L.ranToday} ran today`
     : `${L.open} of ${L.total} open${L.hold ? ` · ${L.hold} on hold` : ''}${L.scheduled ? ` · ${L.scheduled} scheduled` : ''}`) : '';
-  const liftList = L ? `<details class="more-lifts"><summary>Lifts · ${esc(liftCount)}</summary>
-      <ul class="lifts">${[...activeLifts, ...closedLifts].map(liftRow).join('')}</ul></details>` : '';
+  // The counts and the lists in one: each bar opens to its list (every lift with its status and hours;
+  // the open runs by area), where the resort publishes one.
+  const bar = (label, open, total) => `<span class="meter"><span>${label}</span><b>${open} of ${total}</b>
+      <i style="--pct:${Math.max(open ? 2 : 0, Math.round((open / total) * 100))}%"></i></span>`;
+  const liftTotal = rep?.lifts?.total || L?.total;
+  const liftOpen = rep?.lifts?.total ? rep.lifts.open ?? 0 : L ? Math.max(L.open + (L.hold ?? 0), L.ranToday ?? 0) : 0;
+  const liftsBlock = !liftTotal ? '' : L ? `<details class="meter-more"><summary>${bar('Lifts', liftOpen, liftTotal)}</summary>
+      <p class="meter-note">${esc(liftCount)}</p>
+      <ul class="lifts">${[...activeLifts, ...closedLifts].map(liftRow).join('')}</ul></details>` : `<div class="meter-plain">${bar('Lifts', liftOpen, liftTotal)}</div>`;
+  const runTotal = rep?.trails?.total;
+  const runsBlock = !runTotal ? '' : runList.length ? `<details class="meter-more"><summary>${bar('Runs', rep.trails.open ?? 0, runTotal)}</summary>
+      <ul class="lifts runs">${runRows}</ul></details>` : `<div class="meter-plain">${bar('Runs', rep.trails.open ?? 0, runTotal)}</div>`;
   const known = Boolean(r.lifts?.runList || L);
   const liftSection = `
     <h3 class="section">Open terrain</h3>
     <div class="trail-map" data-trail="${esc(r.id)}" role="img" aria-label="Trail map of ${esc(r.name)}${known ? ', open runs and lifts highlighted' : ''}"></div>
     <p class="trail-pick" aria-live="polite"></p>
     <p class="trail-key"><span class="tk-lv lv-green"></span>easiest <span class="tk-lv lv-blue"></span>intermediate <span class="tk-lv lv-black"></span>advanced <span class="tk-lv lv-double"></span>expert <span class="tk tk-lift"></span>lift${known ? '' : ' · open runs not published'}</p>
-    ${rep ? `${meter('Lifts', rep.lifts?.open ?? 0, rep.lifts?.total)}${meter('Runs', rep.trails?.open ?? 0, rep.trails?.total)}` : ''}
-    ${liftList}
-    ${runsOpen}
+    ${liftsBlock}
+    ${runsBlock}
     ${L ? `<p class="source">Checked ${esc(clock(L.checked))}${recent(L.updated) ? ` · changed ${esc(timeAgo(L.updated))}` : ''}</p>` : ''}`;
   if (L) notes.push(`Lifts: live from ${sourceLink(L.page, `${r.name}’s lift status`)}.`);
 
@@ -1062,7 +1070,9 @@ async function trailMap(r) {
     data = await fetch(`trails/${r.id}.json?v=__V__`).then((res) => (res.ok ? res.json() : null)).catch(() => null);
     trailCache.set(r.id, data);
   }
-  if (!data || !el.isConnected) { el.remove(); $('.trail-key')?.remove(); return; }
+  // (A redraw since this began: the new page has its own map; leave it alone.)
+  if (!el.isConnected) return;
+  if (!data) { el.parentElement.querySelectorAll('.trail-key, .trail-pick').forEach((x) => x.remove()); el.remove(); return; }
   const Lf = window.L;
   // (Shaped to the mountain: a tall resort like Keystone gets a taller frame, a wide one a shorter.)
   const pts = [...data.runs, ...data.lifts].flatMap((x) => x.c);
@@ -1072,7 +1082,11 @@ async function trailMap(r) {
     const tall = (Math.max(...lat) - Math.min(...lat)) / ((Math.max(...lon) - Math.min(...lon)) * Math.cos((lat[0] * Math.PI) / 180) || 1);
     el.style.height = `${Math.round(Math.min(440, Math.max(220, el.clientWidth * tall + 24)))}px`;
   }
-  const map = Lf.map(el, { zoomControl: false, attributionControl: false, dragging: false, scrollWheelZoom: false, tap: true, zoomSnap: 0.25, maxZoom: 17 });
+  // On a phone: two fingers zoom and move it (a pinch pans as it zooms), one finger always scrolls the
+  // page. With a mouse: + and − to zoom, and dragging once zoomed in.
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const map = Lf.map(el, { zoomControl: !touch, attributionControl: false, dragging: false, scrollWheelZoom: false, tap: true, zoomSnap: 0.25, maxZoom: 17 });
+  if (!touch) map.zoomControl.setPosition('topright');
   Lf.tileLayer(isDarkTheme() ? 'https://services.arcgisonline.com/arcgis/rest/services/Elevation/World_Hillshade_Dark/MapServer/tile/{z}/{y}/{x}' : 'https://services.arcgisonline.com/arcgis/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, maxZoom: 17, detectRetina: true }).addTo(map);
   const openRuns = (r.lifts?.runList ?? []).map((x) => nameParts(x.name));
   // Lifts in service today: turning, on hold or scheduled now, or one that ran earlier today (after the
@@ -1127,8 +1141,8 @@ async function trailMap(r) {
   map.on('zoomend', () => {
     const zoomed = map.getZoom() > fit + 0.2;
     el.classList.toggle('zoomed', zoomed);
-    if (zoomed) map.dragging.enable();
-    else {
+    if (zoomed && !touch) map.dragging.enable();
+    else if (!zoomed) {
       map.dragging.disable();
       if (Math.abs(map.getZoom() - fit) > 0.01 || !map.getCenter().equals(home)) map.setView(home, fit, { animate: false });
     }
@@ -1184,7 +1198,9 @@ async function trailMap(r) {
   const LIFT_TYPES = { chair_lift: 'chairlift', gondola: 'gondola', mixed_lift: 'gondola and chairs', cable_car: 'tram', drag_lift: 'surface lift', t_bar: 'T-bar', j_bar: 'J-bar', platter: 'platter', rope_tow: 'rope tow', magic_carpet: 'carpet', funicular: 'funicular' };
   const LEVEL_NAMES = { green: 'Easiest', blue: 'Intermediate', black: 'Advanced', double: 'Expert', park: 'Terrain park' };
   const chosen = Lf.layerGroup().addTo(map);
-  const hint = () => { if (pick) pick.innerHTML = '<span class="muted">Tap a run or lift for its name</span>'; };
+  const hint = () => {
+    if (pick) pick.innerHTML = `<span class="muted">${touch ? 'Two fingers to zoom and move · tap a run or lift for its name' : 'Zoom with + and −, then drag to move · click a run or lift for its name'}</span>`;
+  };
   function details(it) {
     const words = [];
     if (it.kind === 'run') {

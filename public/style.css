@@ -1250,7 +1250,7 @@ body.west-open #filter-btn { display: none; }
 /* The trail map: a resort's runs and lifts, open ones bold (app.js trailMap). A swipe over it scrolls
    the page until it's pinched in; then it pans. */
 .trail-map { height: 260px; margin: 2px 0 6px; border-radius: 14px; overflow: hidden; background: var(--line); touch-action: pan-y; }
-.trail-map.zoomed { touch-action: none; }
+@media (pointer: fine) { .trail-map.zoomed { touch-action: none; } }
 .trail-map .leaflet-tile-pane { opacity: 0.75; }
 .trail-key { margin: 0 2px 12px; font-size: 0.75rem; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .trail-key .tk { display: inline-block; width: 16px; height: 0; border-top: 4px solid var(--text); border-radius: 2px; }
@@ -1286,3 +1286,18 @@ body.west-open #filter-btn { display: none; }
 .trail-place.tp-base span, .trail-place.tp-top span { font-size: 12px; font-weight: 700; }
 .trail-place.tp-town span, .trail-place.tp-village span { font-size: 12px; font-weight: 700; }
 .trail-place.tp-peak span { font-weight: 500; font-style: italic; opacity: 0.9; }
+
+/* Open terrain's counts, each opening to its list: the bar is the summary. */
+.meter-more, .meter-plain { margin: 0 0 4px; }
+.meter-more summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 14px 1fr; align-items: start; gap: 0 4px; padding: 2px 0; }
+.meter-more summary::-webkit-details-marker { display: none; }
+.meter-more summary::before {
+  content: ''; width: 7px; height: 7px; margin-top: 7px; border: solid var(--accent); border-width: 0 2px 2px 0;
+  transform: rotate(-45deg); transition: transform 0.18s var(--ease);
+}
+.meter-more[open] summary::before { transform: rotate(45deg); }
+.meter-more .meter, .meter-plain .meter { margin-bottom: 8px; }
+.meter-plain { padding-left: 18px; }
+.meter-note { margin: 0 2px 4px 18px; font-size: 0.8rem; color: var(--muted); }
+.meter-more .lifts { margin-left: 18px; }
+.trail-map .leaflet-control-zoom a { background: var(--card); color: var(--text); border-color: var(--line); }
