@@ -172,12 +172,12 @@ const hourText = (hm) => {
 };
 // The area's own time zone (Colorado and Utah: Mountain; California: Pacific).
 const areaZone = () => state.data?.tz ?? 'America/Denver';
-const denverHour = () => Number(new Intl.DateTimeFormat('en-US', { timeZone: areaZone(), hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
-const monthDay = (ymd) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
-const weekday = (ymd, today) => (ymd === today ? 'Today' : new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' }));
+const denverHour = () => Number(V.dateFormat('en-US', { timeZone: areaZone(), hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
+const monthDay = (ymd) => V.dateFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(new Date(`${ymd}T12:00:00Z`));
+const weekday = (ymd, today) => (ymd === today ? 'Today' : V.dateFormat('en-US', { timeZone: 'UTC', weekday: 'short' }).format(new Date(`${ymd}T12:00:00Z`)));
 
 // "10:42 AM" in Colorado time.
-const clock = (iso) => new Date(typeof iso === 'number' ? iso : isoMs(iso)).toLocaleTimeString('en-US', { timeZone: areaZone(), hour: 'numeric', minute: '2-digit' });
+const clock = (iso) => V.dateFormat('en-US', { timeZone: areaZone(), hour: 'numeric', minute: '2-digit' }).format(new Date(typeof iso === 'number' ? iso : isoMs(iso)));
 
 function timeAgo(iso) {
   const mins = Math.round((Date.now() - Date.parse(iso)) / 60_000);
@@ -280,7 +280,7 @@ function stepSatDay(n) {
   shownMap()?.setBase(state.layer, next);
   render();
 }
-const satDayText = (iso) => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) : 'Latest');
+const satDayText = (iso) => (iso ? V.dateFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T12:00:00Z`)) : 'Latest');
 
 // ---------- map overlay ----------
 
@@ -310,7 +310,7 @@ const PAUSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.
 function radarTimeText() {
   const { time } = state.radar;
   if (!time) return 'Latest';
-  return new Date(time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return V.dateFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(new Date(time));
 }
 function syncRadarKey() {
   const btn = $('#radar-play');
@@ -717,9 +717,9 @@ const past7 = (r) => V.pastTotal(r, 7, viewCtx());
 // "by 7 AM" (this morning's report still to come) or "by Mon 7 AM".
 function byMorning(f) {
   if (!f?.until) return 'by morning';
-  const day = new Intl.DateTimeFormat('en-CA', { timeZone: areaZone(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(f.until));
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: areaZone(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-  return day === today ? 'by 7 AM' : `by ${new Date(f.until).toLocaleDateString('en-US', { timeZone: areaZone(), weekday: 'short' })} 7 AM`;
+  const day = V.dateFormat('en-CA', { timeZone: areaZone(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(f.until));
+  const today = V.dateFormat('en-CA', { timeZone: areaZone(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  return day === today ? 'by 7 AM' : `by ${V.dateFormat('en-US', { timeZone: areaZone(), weekday: 'short' }).format(new Date(f.until))} 7 AM`;
 }
 function applyAhead(d) {
   if (!d?.resorts) return;
@@ -779,7 +779,7 @@ function pastStrip(r) {
     <div class="past-days">${days.map((d) => {
       const v = d.snow ?? 0;
       const h = v > 0.2 ? Math.max(5, Math.round((v / max) * 36)) : 3;
-      const day = new Date(`${d.date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+      const day = V.dateFormat('en-US', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${d.date}T12:00:00Z`));
       return `<span class="pd${d.est ? ' est' : ''}${v > 0.2 ? ' snow' : ''}" title="${esc(d.date)}${d.est ? ' (estimate)' : ''}">
         <em>${d.snow == null ? '–' : v >= 0.5 ? inches(v) : v > 0 ? '<1' : ''}</em><i style="height:${h}px"></i><small>${day}</small></span>`;
     }).join('')}</div>
@@ -796,7 +796,7 @@ function miniDays(r) {
   const bar = (d, kind) => {
     const v = d.snow ?? 0;
     const h = v > 0.2 ? Math.max(4, Math.round((v / max) * 16)) : 3;
-    const letter = new Date(`${d.date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'narrow', timeZone: 'UTC' });
+    const letter = V.dateFormat('en-US', { weekday: 'narrow', timeZone: 'UTC' }).format(new Date(`${d.date}T12:00:00Z`));
     return `<span class="rd ${kind}${v > 0.2 ? ' snow' : ''}"><em>${v >= 1 ? (metric() ? snowNum(v) : `${Math.round(v)}″`) : ''}</em><i style="height:${h}px"></i><small>${esc(letter)}</small></span>`;
   };
   const label = (d) => `${weekday(d.date, state.data.today)} ${d.snow >= 0.5 ? inches(d.snow) : 'none'}`;
@@ -872,7 +872,7 @@ function dayWind(d) {
 const windUnit = () => (metric() ? 'km/h' : 'mph');
 const windNum = (mph) => Math.round(metric() ? mph * 1.609 : mph);
 const windText = (text) => (metric() ? String(text).replace(/(\d+)/g, (n) => windNum(Number(n))).replace('mph', 'km/h') : text);
-const longDay = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
+const longDay = (iso) => V.dateFormat('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T12:00:00Z`));
 // A day's full forecast, opened by tapping it: the numbers, then the forecasters' own words for the
 // day and the night (National Weather Service, as written).
 function dayMore(d) {
@@ -1043,6 +1043,10 @@ function renderDetail(r) {
   if (r.dates?.planned && r.dates.open) notes.push('Opening date as announced by the resort.');
 
   notes.push(`Trail map: runs and lifts from ${sourceLink('https://openskimap.org', 'OpenSkiMap')} (© ${sourceLink('https://www.openstreetmap.org/copyright', 'OpenStreetMap')} contributors); open ones from the resort’s live status, matched by name. ${sourceLink(r.url, 'The resort’s own trail map')}.`);
+  // The trail map drawn for this resort already, from the same lifts and runs (a view switch, the
+  // clock ticking over): kept as it is, zoom and picked run included, instead of drawn again.
+  const kept = $(`.trail-map[data-trail="${r.id}"]`);
+  const keptParts = kept && kept.dataset.sig === trailSig(r) ? ['.trail-pick', '.trail-key'].map((sel) => kept.parentElement.querySelector(sel)) : null;
   $('#detail').innerHTML = `${top}
     ${cams}
     ${liftSection}
@@ -1051,8 +1055,15 @@ function renderDetail(r) {
     ${temps}
     ${notes.length ? `<h3 class="section">About the data</h3><ul class="notes">${notes.map((n) => `<li>${n}</li>`).join('')}</ul>` : ''}`;
   if (r.cams?.cams?.length) refreshCamAges(r);
-  trailMap(r);
+  const fresh = $(`.trail-map[data-trail="${r.id}"]`);
+  if (keptParts && fresh) {
+    fresh.replaceWith(kept);
+    // (Its caption and key too: the map's taps write to that caption.)
+    ['.trail-pick', '.trail-key'].forEach((sel, k) => { const now = kept.parentElement.querySelector(sel); if (now && keptParts[k]) now.replaceWith(keptParts[k]); });
+  } else trailMap(r);
 }
+// What a resort's trail map is drawn from: when it's the same, the map drawn already stands.
+const trailSig = (r) => JSON.stringify([r.id, isDarkTheme(), r.lifts?.runList?.map((x) => x.name), r.lifts?.lifts?.map((l) => [l.name, l.status]), r.lifts?.ranNames, r.lifts?.levels]);
 
 // ---------- trail map ----------
 // A resort's runs and lifts (public/trails/<id>.json, scripts/trails.mjs: OpenStreetMap via OpenSkiMap)
@@ -1074,6 +1085,7 @@ async function trailMap(r) {
   }
   // (A redraw since this began: the new page has its own map; leave it alone.)
   if (!el.isConnected) return;
+  el.dataset.sig = trailSig(r);
   if (!data) { el.parentElement.querySelectorAll('.trail-key, .trail-pick').forEach((x) => x.remove()); el.remove(); return; }
   const Lf = window.L;
   // (Shaped to the mountain: a tall resort like Keystone gets a taller frame, a wide one a shorter.)
@@ -1655,7 +1667,7 @@ function regionPcts() {
     return { name, pct: statewidePct(ids.map((id) => ({ id, ...d.snowpack[id] })), 0.5), resorts: d.resorts.filter((r) => r.region === name).map((r) => r.name) };
   }).filter((g) => g.pct != null).sort((a, b) => b.pct - a.pct);
 }
-const alertTime = (iso) => (iso ? new Date(iso).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: areaZone() }) : '');
+const alertTime = (iso) => (iso ? V.dateFormat('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: areaZone() }).format(new Date(iso)) : '');
 function alertsBlock(alerts) {
   if (!alerts?.length) return '';
   return alerts.map((a) => `
@@ -2726,7 +2738,7 @@ async function liveCsc(data) {
 // snowLog): a report covers the day before its date; a morning one sets that day and its 48 and 72
 // hours the days before; an update from noon on only fills a day with none.
 function logReport(r, today) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: areaZone(), year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', hourCycle: 'h23' })
+  const p = Object.fromEntries(V.dateFormat('en-CA', { timeZone: areaZone(), year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', hourCycle: 'h23' })
     .formatToParts(new Date(isoMs(r.report.updated))).map((x) => [x.type, x.value]));
   const ymd = `${p.year}-${p.month}-${p.day}`;
   const day = addDays(ymd, -1);

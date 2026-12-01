@@ -219,6 +219,7 @@ function segPointDist([x1, y1, x2, y2], p) {
 }
 
 function segSeg([a, b, c, d], [e, f, g, h]) {
+  if (Math.max(a, c) < Math.min(e, g) || Math.max(e, g) < Math.min(a, c) || Math.max(b, d) < Math.min(f, h) || Math.max(f, h) < Math.min(b, d)) return false;
   const cross = (x1, y1, x2, y2, x3, y3) => (x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1);
   const d1 = cross(e, f, g, h, a, b);
   const d2 = cross(e, f, g, h, c, d);
@@ -231,6 +232,8 @@ function segSeg([a, b, c, d], [e, f, g, h]) {
 function segRect(seg, box) {
   const [x1, y1, x2, y2] = seg;
   const [l, t, r, b] = [box[0] + 1, box[1] + 1, box[2] - 1, box[3] - 1];
+  // (Nowhere near: the usual case, answered without the crossing tests.)
+  if (Math.max(x1, x2) <= l || Math.min(x1, x2) >= r || Math.max(y1, y2) <= t || Math.min(y1, y2) >= b) return false;
   const inside = (x, y) => x > l && x < r && y > t && y < b;
   if (inside(x1, y1) || inside(x2, y2)) return true;
   return segSeg(seg, [l, t, r, t]) || segSeg(seg, [r, t, r, b]) || segSeg(seg, [l, b, r, b]) || segSeg(seg, [l, t, l, b]);
@@ -867,9 +870,17 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
   // so tapping a resort, switching back to a view or re-rendering the same data is instant.
   // Never below ~9 px text: past that, a label shows just its number chip instead.
   const LABEL_SCALES = [1, 0.9]; // (full size; a touch smaller only where names can't all fit)
-  // The label font (style.css) arriving after a first layout would change every label's width: lay
-  // out again once it's in.
-  document.fonts?.load("700 12px 'Powdar Labels'").then(() => { layoutCache.clear(); if (order.length) layout(); }).catch(() => {});
+  // The label font (style.css, preloaded in index.html): labels are laid out only once it's in (until
+  // then their text is invisible anyway, font-display: block). A layout measured with a stand-in font
+  // was thrown away when the font came, after the full search; and its key never matched the saved one.
+  // (If the font fails or takes over 3 s, the labels are laid out with what there is.)
+  let fontReady = !document.fonts || document.fonts.check("800 12px 'Powdar Labels'");
+  if (!fontReady) {
+    el.classList.add('labels-pending');
+    const go = () => { if (fontReady) return; fontReady = true; el.classList.remove('labels-pending'); layoutCache.clear(); if (order.length) layout(); };
+    document.fonts.load("800 12px 'Powdar Labels'").then(go, go);
+    setTimeout(go, 3000);
+  }
   const layoutCache = new Map();
   // Finished layouts are also kept on the device (they take a moment to work out, and come out the
   // same for the same screen, padding and labels): a reload or a view switch is then instant. Bump
@@ -895,9 +906,14 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
       localStorage.setItem(SAVED, JSON.stringify(Object.fromEntries(keep)));
     } catch { /* storage full or off: just not kept */ }
   };
-  // The widest number chip, at the label size in use (see computeLayout).
+  // The widest number chip, at the label size in use (see computeLayout). (Measuring each number makes
+  // the browser lay out the page each time: kept until the numbers or the label size change.)
+  let chipMemo = null;
   function chipWidth() {
     const probe = order[0]?.pin.val;
+    // (And whether the label font is in yet: a width measured with a stand-in font is remeasured.)
+    const memo = `${el.style.getPropertyValue('--label-scale')}|${document.fonts?.check("800 12px 'Powdar Labels'")}|${[...new Set(order.flatMap((o) => o.texts ?? [o.pin.val.textContent]))].join('|')}`;
+    if (chipMemo?.memo === memo) return chipMemo.w;
     let w = 0;
     if (probe) {
       const shown = probe.textContent;
@@ -905,12 +921,14 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
       for (const t of new Set(order.flatMap((o) => o.texts ?? [o.pin.val.textContent]))) { probe.textContent = t; w = Math.max(w, probe.offsetWidth); }
       probe.textContent = shown;
     }
+    chipMemo = { memo, w };
     return w;
   }
   let laidOutHidden = false;
   function layout() {
     // (Labels turned off measure 0 px wide: lay them out when they're shown again, not now.)
     if (el.classList.contains('labels-off')) { laidOutHidden = true; return; }
+    if (!fontReady) return; // (laid out when the font is in)
     const size = map.getSize();
     const pad = getPadding();
     // (The numbers matter only through the chips' one width, the widest of them: a layout is kept
@@ -984,23 +1002,25 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
     const buildCands = (it, relaxed = false, far = false) => {
       const spots = it.empty ? [] : spotsFor(it.w, it.h); // "no data" resorts show just a grey dot
       it.cands = [];
+      // Labels that matter (open, favorite, filter match) may reach further when they must.
+      // (Far: the last try for a full name before number-only.)
+      const reach = far ? maxLead * 3.2 : (it.prio ?? 0) > 0 ? maxLead * 2.3 : relaxed ? maxLead * 1.5 : maxLead;
+      // (A dot right against this one may be grazed, as any line out of the pair must; one overlapping
+      // it, like Buttermilk's and Highlands', reads as the same spot and doesn't count.)
+      const clear = (d) => { const apart = Math.hypot(d.x - it.p.x, d.y - it.p.y); return apart < 2 * DOT_R + 1 ? 0 : apart < 14 ? DOT_R - 1 : DOT_R + 3; };
+      // (The quick tests first: most spots are out of reach, and the line tests are the slow ones.)
       for (const s of spots) {
         const box = boxOf(it, s);
         if (box[0] < area[0] || box[2] > area[2] || box[1] < area[1] || box[3] > area[3]) continue;
+        const lead = it.empty ? { len: 0, seg: null } : leader(it, s);
+        if (lead.len > reach) continue;
         // Hard rules: never cover another resort's point, and no pointer passing over one.
         if (dots.some((d) => d !== it.p && d.x + DOT_R + 1 > box[0] && d.x - DOT_R - 1 < box[2] && d.y + DOT_R + 1 > box[1] && d.y - DOT_R - 1 < box[3])) continue;
         if (onTown(box)) continue; // a major town's name is there
-        const lead = it.empty ? { len: 0, seg: null } : leader(it, s);
         const tail = lead.seg ? { seg: lead.seg } : null;
         if (tail && reserved.some((r) => segRect(tail.seg, r))) continue;
         // (Relaxed, for the number-only fallback: a hairline may pass beside other points, and reach further.)
-        // (A dot right against this one may be grazed, as any line out of the pair must; one overlapping
-        // it, like Buttermilk's and Highlands', reads as the same spot and doesn't count.)
-        const clear = (d) => { const apart = Math.hypot(d.x - it.p.x, d.y - it.p.y); return apart < 2 * DOT_R + 1 ? 0 : apart < 14 ? DOT_R - 1 : DOT_R + 3; };
         if (!relaxed && tail && dots.some((d) => d !== it.p && segPointDist(tail.seg, d) < clear(d))) continue;
-        // Labels that matter (open, favorite, filter match) may reach further when they must.
-        // (Far: the last try for a full name before number-only.)
-        if (lead.len > (far ? maxLead * 3.2 : (it.prio ?? 0) > 0 ? maxLead * 2.3 : relaxed ? maxLead * 1.5 : maxLead)) continue;
         // The line's length (squared, and steeper past a short line: one long line is worse than several
         // a little longer), and a small
         // preference for the classic spots. Outward: in a cluster, a label pointing back across its

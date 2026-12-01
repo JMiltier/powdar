@@ -11,13 +11,29 @@ export const isoMs = (iso) => {
   return Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T14:00:00Z` : s.replace(/(\.\d{3})\d+/, '$1'));
 };
 
+// Date formatters, made once each: building one is slow (a fraction of a millisecond, many times that
+// on a phone), and the map asks for the same few thousands of times a render. → Intl.DateTimeFormat
+const formats = new Map();
+export function dateFormat(locale, options) {
+  const key = `${locale} ${JSON.stringify(options)}`;
+  let f = formats.get(key);
+  if (!f) formats.set(key, (f = new Intl.DateTimeFormat(locale, options)));
+  return f;
+}
+
 // This morning's report time: the latest 7 AM in the area. Resorts' morning reports give the 24 hours
 // to about then, and the models' estimates are reckoned to it too (src/report.js reportAnchor), so
-// every number on the map covers the same hours.
+// every number on the map covers the same hours. (The same all hour long: kept per zone and hour.)
+const anchors = new Map();
 export function reportAnchor({ tz, now }) {
-  const hourIn = (t) => Number(new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' }).format(new Date(t)));
-  let t = Math.floor(now / HOUR) * HOUR;
-  for (let i = 0; i < 26 && hourIn(t) !== REPORT_HOUR; i++) t -= HOUR;
+  const start = Math.floor(now / HOUR) * HOUR;
+  const key = `${tz} ${start}`;
+  if (anchors.has(key)) return anchors.get(key);
+  const hours = dateFormat('en-US', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' });
+  let t = start;
+  for (let i = 0; i < 26 && Number(hours.format(new Date(t))) !== REPORT_HOUR; i++) t -= HOUR;
+  if (anchors.size > 50) anchors.clear();
+  anchors.set(key, t);
   return t;
 }
 
@@ -50,7 +66,7 @@ export function last24(r, ctx) {
 
 // The day this morning's report time falls on: the last whole report day is the one before it.
 export function anchorDay(ctx) {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: ctx.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(reportAnchor(ctx)));
+  return dateFormat('en-CA', { timeZone: ctx.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(reportAnchor(ctx)));
 }
 // Where a resort's past days end: after its latest report, if it has posted this morning (most do by
 // 5–6 AM, before the 7 AM report time); otherwise at this morning's report time. So its days line up
@@ -143,7 +159,7 @@ const round1 = (v) => Math.round(v * 10) / 10;
 // Midnight starting a day ('YYYY-MM-DD') in a time zone, as ms.
 function zoneMidnight(ymd, tz) {
   const noon = Date.parse(`${ymd}T12:00:00Z`);
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' })
+  const p = Object.fromEntries(dateFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' })
     .formatToParts(new Date(noon)).map((x) => [x.type, x.value]));
   const dayShift = `${p.year}-${p.month}-${p.day}` === ymd ? 0 : (`${p.year}-${p.month}-${p.day}` < ymd ? -1 : 1);
   return noon - ((Number(p.hour) + dayShift * 24) * 60 + Number(p.minute)) * 60_000;

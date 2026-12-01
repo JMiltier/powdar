@@ -154,3 +154,13 @@ test('trail map lift names: the spellings feeds and the map disagree on (check-t
   assert.ok(!same('Chair 20', 'Chair 2'));
   assert.ok(!same('Lift 2', 'Lift 3'));
 });
+
+test('report time: worked out once per zone and hour, the same answer as before (the app re-rendered it thousands of times a view switch)', async () => {
+  const { reportAnchor, dateFormat } = await import('../public/views.js');
+  assert.equal(dateFormat('en-US', { timeZone: 'America/Denver', hour: 'numeric' }), dateFormat('en-US', { timeZone: 'America/Denver', hour: 'numeric' }));
+  const at = (iso, tz = 'America/Denver') => new Date(reportAnchor({ tz, now: Date.parse(iso) })).toISOString();
+  assert.equal(at('2026-12-01T13:30:00Z'), '2026-11-30T14:00:00.000Z'); // 6:30 AM MST: yesterday's 7 AM
+  assert.equal(at('2026-12-01T14:30:00Z'), '2026-12-01T14:00:00.000Z'); // 7:30 AM: this morning's
+  assert.equal(at('2026-12-01T14:45:00Z'), '2026-12-01T14:00:00.000Z'); // (same hour, kept answer)
+  assert.equal(at('2026-12-01T16:00:00Z', 'America/Los_Angeles'), '2026-12-01T15:00:00.000Z'); // 8 AM PST
+});
