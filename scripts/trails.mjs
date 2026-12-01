@@ -115,3 +115,52 @@ for (const r of resorts) {
   console.log(`  ${r.id.padEnd(20)} ${String(best.e.name).padEnd(28)} ${best.d.toFixed(1)} km  runs ${runs.length}  lifts ${lifts.length}  ${(json.length / 1024).toFixed(0)} KB`);
 }
 console.log(`Wrote ${(total / 1024).toFixed(0)} KB of trail maps.`);
+
+// Landmarks for orientation: the towns, villages and neighborhoods around each resort and its named
+// peaks (OpenStreetMap, through Overpass; one request for every resort). Each file gets places:
+// [{ n: name, k: 'town' | 'village' | 'hamlet' | 'area' | 'peak', c: [lat, lon] }]. If Overpass is
+// down, the places already in a file stay.
+const files = resorts.map((r) => ({ r, url: new URL(`../public/trails/${r.id}.json`, import.meta.url) })).filter(({ url }) => existsSync(url));
+const boxOf = (d) => {
+  const pts = [...d.runs, ...d.lifts].flatMap((x) => x.c);
+  const lat = pts.map((p) => p[0]);
+  const lon = pts.map((p) => p[1]);
+  return [Math.min(...lat), Math.min(...lon), Math.max(...lat), Math.max(...lon)];
+};
+const trails = await Promise.all(files.map(async (f) => ({ ...f, d: JSON.parse(await (await import('node:fs/promises')).readFile(f.url, 'utf8')) })));
+const PAD = 0.025; // (asked for generously; kept by distance to the terrain itself, below)
+const clauses = trails.filter((t) => t.d.runs.length || t.d.lifts.length).flatMap((t) => {
+  const [a, b, c, d] = boxOf(t.d);
+  const box = [a - PAD, b - PAD, c + PAD, d + PAD].join(',');
+  return [`node["place"~"^(town|village|hamlet|suburb|neighbourhood|quarter|locality)$"](${box});`, `node["natural"="peak"]["name"](${[a, b, c, d].join(',')});`];
+}).join('');
+let osm = null;
+for (let attempt = 0; attempt < 6 && !osm; attempt++) {
+  for (const ep of ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter']) {
+    try {
+      const res = await fetch(ep, { method: 'POST', body: `data=${encodeURIComponent(`[out:json][timeout:180];(${clauses});out body;`)}`, headers: { 'User-Agent': 'Powdar/1.0 (github.com/JMiltier/powdar)', 'Content-Type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(200_000) });
+      const text = await res.text();
+      if (text.startsWith('{')) { osm = JSON.parse(text); break; }
+    } catch { /* the next one, or wait and try again */ }
+  }
+  if (!osm) await new Promise((res) => setTimeout(res, 15_000));
+}
+if (!osm) console.log('Overpass unreachable: places left as they were.');
+else {
+  const KIND = { town: 'town', village: 'village', hamlet: 'hamlet', suburb: 'area', neighbourhood: 'area', quarter: 'area', locality: 'area' };
+  for (const t of trails) {
+    // Kept by how near they are to the resort's own lifts and runs: a town or village within 2 km (the
+    // base villages: Keystone's sits beyond the runs' corner), a hamlet, neighborhood or peak within 1 km
+    // (not the next valley's: Brighton and Solitude, over the ridge from Park City).
+    const pts = [...t.d.runs, ...t.d.lifts].flatMap((x) => x.c);
+    const near = (e) => Math.min(...pts.map((p) => km(p, [e.lat, e.lon])));
+    const reach = (e) => (e.tags.natural === 'peak' ? 1 : ['town', 'village'].includes(e.tags.place) ? 2 : 1);
+    const seen = new Set();
+    t.d.places = osm.elements
+      .filter((e) => e.tags?.name && !/^\d+$/.test(e.tags.name) && pts.length && near(e) <= reach(e))
+      .map((e) => ({ n: e.tags.name, k: e.tags.natural === 'peak' ? 'peak' : KIND[e.tags.place], c: [r5(e.lat), r5(e.lon)] }))
+      .filter((p) => p.k && !seen.has(p.n) && seen.add(p.n));
+    await writeFile(t.url, JSON.stringify(t.d));
+  }
+  console.log(`Places: ${trails.reduce((n, t) => n + t.d.places.length, 0)} towns, villages and peaks.`);
+}

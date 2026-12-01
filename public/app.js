@@ -1110,7 +1110,9 @@ async function trailMap(r) {
     bounds.push(...lift.c);
   }
   if (!bounds.length) { el.remove(); return; }
-  map.fitBounds(bounds, { padding: [8, 8] });
+  // (The frame takes in the towns and villages at the base too: they're what you orient by.)
+  for (const p of data.places ?? []) if (p.k !== 'peak') bounds.push(p.c);
+  map.fitBounds(bounds, { padding: [14, 14] });
   const fit = map.getZoom();
   const home = map.getCenter();
   map.setMinZoom(fit - 0.5);
@@ -1125,6 +1127,37 @@ async function trailMap(r) {
       if (Math.abs(map.getZoom() - fit) > 0.01 || !map.getCenter().equals(home)) map.setView(home, fit, { animate: false });
     }
   });
+
+  // Landmarks for orientation: the towns, villages and neighborhoods around the resort and its named
+  // peaks (scripts/trails.mjs), most important first, each where it fits without covering another (a
+  // handful when the whole mountain shows; more once zoomed in). Never in the way of a tap.
+  const PLACE_RANK = { town: 0, village: 1, hamlet: 2, area: 3, peak: 4 };
+  const places = [...(data.places ?? [])].sort((a, b) => PLACE_RANK[a.k] - PLACE_RANK[b.k]);
+  const placeLayer = Lf.layerGroup().addTo(map);
+  function drawPlaces() {
+    placeLayer.clearLayers();
+    const size = map.getSize();
+    const taken = [];
+    const most = map.getZoom() > fit + 0.2 ? Infinity : 6;
+    for (const p of places) {
+      if (taken.length >= most) break;
+      const pt = map.latLngToContainerPoint(p.c);
+      const w = 14 + p.n.length * (p.k === 'peak' ? 5.6 : 7);
+      // (Its name to the right of the mark, or to the left where the right runs off the map or into
+      // another name: Breckenridge's town sits at the frame's edge.)
+      const fits = (box) => box[0] >= 2 && box[2] <= size.x - 2 && box[1] >= 2 && box[3] <= size.y - 2
+        && !taken.some((b) => b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1]);
+      const right = [pt.x - 6, pt.y - 9, pt.x + w, pt.y + 9];
+      const left = [pt.x - w, pt.y - 9, pt.x + 6, pt.y + 9];
+      const side = fits(right) ? 'right' : fits(left) ? 'left' : null;
+      if (!side) continue;
+      taken.push(side === 'right' ? right : left);
+      const mark = p.k === 'peak' ? '<i class="tp-peak">▲</i>' : '<i class="tp-dot"></i>';
+      Lf.marker(p.c, { icon: Lf.divIcon({ className: `trail-place tp-${p.k} tp-${side}`, html: `${mark}<span>${esc(p.n)}</span>`, iconSize: [0, 0] }), interactive: false, keyboard: false }).addTo(placeLayer);
+    }
+  }
+  drawPlaces();
+  map.on('zoomend moveend', drawPlaces);
 
   // Picking: a tap takes the nearest run or lift within a fingertip (no exact hit needed; where lines
   // cross, the nearer). It stays picked: the whole run (each piece by that name) haloed, its name
