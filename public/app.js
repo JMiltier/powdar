@@ -979,7 +979,7 @@ function renderDetail(r) {
     <h3 class="section">Open terrain</h3>
     <div class="trail-map" data-trail="${esc(r.id)}" role="img" aria-label="Trail map of ${esc(r.name)}${known ? ', open runs and lifts highlighted' : ''}"></div>
     <p class="trail-pick" aria-live="polite"></p>
-    <p class="trail-key">${known ? '<span class="tk tk-open"></span>open <span class="tk tk-closed"></span>closed · ' : ''}<span class="tk-lv lv-green"></span>easiest <span class="tk-lv lv-blue"></span>intermediate <span class="tk-lv lv-black"></span>advanced <span class="tk-lv lv-double"></span>expert <span class="tk tk-lift"></span>lift${known ? '' : ' · open runs not published'}</p>
+    <p class="trail-key"><span class="tk-lv lv-green"></span>easiest <span class="tk-lv lv-blue"></span>intermediate <span class="tk-lv lv-black"></span>advanced <span class="tk-lv lv-double"></span>expert <span class="tk tk-lift"></span>lift${known ? '' : ' · open runs not published'}</p>
     ${rep ? `${meter('Lifts', rep.lifts?.open ?? 0, rep.lifts?.total)}${meter('Runs', rep.trails?.open ?? 0, rep.trails?.total)}` : ''}
     ${liftList}
     ${runsOpen}

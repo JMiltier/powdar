@@ -1254,7 +1254,6 @@ body.west-open #filter-btn { display: none; }
 .trail-map .leaflet-tile-pane { opacity: 0.75; }
 .trail-key { margin: 0 2px 12px; font-size: 0.75rem; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .trail-key .tk { display: inline-block; width: 16px; height: 0; border-top: 4px solid var(--text); border-radius: 2px; }
-.trail-key .tk-closed { border-top-width: 2px; opacity: 0.35; }
 .trail-key .tk-lift { border-top: 3px solid #d43a3a; }
 :root[data-theme="dark"] .trail-key .tk-lift { border-top-color: #ff6b6b; }
 :root[data-theme="dark"] .trail-key .lv-black, :root[data-theme="dark"] .trail-key .lv-double { background: #dfe5ec; }
