@@ -83,6 +83,8 @@ test('trail map names: lift words and punctuation aside; a run part lights only 
   assert.ok(isOpenName('Ramshorn', open)); // (the run as one line on the map: open where part of it is)
   assert.ok(isOpenName('Inas Way', open));
   assert.ok(isOpenName('River Run Gondola', open));
+  assert.ok(isOpenName('Mountain Top Express Lift', [nameParts('Mountaintop Express #4')])); // (Vail's numbered lifts)
+  assert.ok(isOpenName('Eagle Bahn Gondola', [nameParts('Eagle Bahn Gondola #19')]));
   assert.ok(!isOpenName('Schoolmarm', open));
   assert.ok(!isOpenName(null, open));
 });
@@ -93,4 +95,22 @@ test('trail map picking: the nearest point on a line to a tap', async () => {
   assert.deepEqual(nearestOnLine(line, { x: 50, y: 20 }), { d: 20, x: 50, y: 0 });
   assert.deepEqual(nearestOnLine(line, { x: 130, y: 60 }), { d: 30, x: 100, y: 60 });
   assert.equal(nearestOnLine([{ x: 5, y: 5 }], { x: 8, y: 9 }).d, 5);
+});
+
+test('trail map: unnamed connectors between open terrain open too; named closed runs stay closed', async () => {
+  const { servedTerrain } = await import('../public/views.js');
+  // A lift up, an open run down from its top, an unnamed piece from the run's end to the lift bottom,
+  // a named closed run beside it, and an unnamed piece off into closed terrain.
+  const lifts = [{ n: 'Summit Express', c: [[39.600, -105.940], [39.580, -105.940]] }];
+  const runs = [
+    { n: 'Schoolmarm', c: [[39.580, -105.940], [39.590, -105.945]] },
+    { n: null, c: [[39.5901, -105.9451], [39.600, -105.9401]] }, // run end → lift bottom
+    { n: 'Flying Dutchman', c: [[39.580, -105.940], [39.595, -105.950]] }, // closed
+    { n: null, c: [[39.595, -105.950], [39.598, -105.955]] }, // off the closed run: stays closed
+  ];
+  const s = servedTerrain(runs, lifts, (n) => n === 'Schoolmarm', (n) => n === 'Summit Express');
+  assert.deepEqual(s.runs, [true, true, false, false]);
+  assert.deepEqual([...s.inferred], [1]);
+  // The lift not running: the connector has nothing at its bottom, so it stays closed.
+  assert.deepEqual(servedTerrain(runs, lifts, (n) => n === 'Schoolmarm', () => false).runs, [true, false, false, false]);
 });

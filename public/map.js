@@ -872,7 +872,7 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
   // same for the same screen, padding and labels): a reload or a view switch is then instant. Bump
   // the version whenever the layout itself changes.
   const SAVED = 'powdar:layouts';
-  const LAYOUT_VERSION = 11;
+  const LAYOUT_VERSION = 12;
   const savedLayout = (key) => {
     try {
       const entry = JSON.parse(localStorage.getItem(SAVED) ?? '{}')[key];
@@ -1022,6 +1022,9 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
         const out = it.away ? Math.max(0, -(s[0] * it.away[0] + s[1] * it.away[1]) / (Math.hypot(s[0], s[1]) || 1)) : 0;
         // (A preferred side, labelSides: kept unless there's no room there at all.)
         const side = Math.abs(s[1]) > Math.abs(s[0]) * 0.6 ? (s[1] < 0 ? 'N' : 'S') : s[0] > 0 ? 'E' : 'W';
+        // (Firm on the first pass: only the given side. Only the fallback passes, when there's no room
+        // there at all, may use another, at a heavy price. Keystone between A-Basin and Breck, always.)
+        if (labelSides[it.r.id] && labelSides[it.r.id] !== side && !relaxed) continue;
         const sided = labelSides[it.r.id] && labelSides[it.r.id] !== side ? 20000 : 0;
         const long = Math.max(0, lead.len - 25); // (past ~20 px of visible line, length costs much more)
         // (The area the label and its line cover: a quick first check for clashes.)

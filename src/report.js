@@ -1042,7 +1042,10 @@ export async function buildReport({ region: R = REGIONS.CO, fetch: fetchFn = fet
     if (!l?.total) continue;
     const prev = prevLifts[id];
     const before = prev?.day === today ? prev.ranToday ?? 0 : 0;
-    liftsById[id] = { ...l, day: today, ranToday: Math.max(before, (l.open ?? 0) + (l.hold ?? 0)) };
+    // (And which ones: a lift that ran today still serves today's terrain on the trail map after it
+    // stops for the night.)
+    const ran = new Set([...(prev?.day === today ? prev.ranNames ?? [] : []), ...(l.lifts ?? []).filter((x) => ['open', 'hold'].includes(x.status)).map((x) => x.name)]);
+    liftsById[id] = { ...l, day: today, ranToday: Math.max(before, (l.open ?? 0) + (l.hold ?? 0)), ranNames: [...ran] };
   }
   // Wolf Creek's own snow report (no feed covers it).
   let wolf = null;

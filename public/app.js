@@ -1075,7 +1075,10 @@ async function trailMap(r) {
   const map = Lf.map(el, { zoomControl: false, attributionControl: false, dragging: false, scrollWheelZoom: false, tap: true, zoomSnap: 0.25, maxZoom: 17 });
   Lf.tileLayer(isDarkTheme() ? 'https://services.arcgisonline.com/arcgis/rest/services/Elevation/World_Hillshade_Dark/MapServer/tile/{z}/{y}/{x}' : 'https://services.arcgisonline.com/arcgis/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, maxZoom: 17, detectRetina: true }).addTo(map);
   const openRuns = (r.lifts?.runList ?? []).map((x) => nameParts(x.name));
-  const openLifts = (r.lifts?.lifts ?? []).filter((l) => ['open', 'hold'].includes(l.status)).map((l) => nameParts(l.name));
+  // Lifts in service today: turning, on hold or scheduled now, or one that ran earlier today (after the
+  // lifts stop for the night, the day's open runs still have the lifts that served them).
+  const ranToday = new Set(r.lifts?.ranNames ?? []);
+  const openLifts = (r.lifts?.lifts ?? []).filter((l) => ['open', 'hold', 'scheduled'].includes(l.status) || ranToday.has(l.name)).map((l) => nameParts(l.name));
   // Closed runs (and lifts) fade only where most of the open ones were found on the map by name: where
   // the map names them differently (Palisades, Nov 30, 2026: 37 of 96), fading the rest would show
   // open runs as closed. Then the ones found are bold and the rest stay as they are.
@@ -1090,8 +1093,11 @@ async function trailMap(r) {
   // Everything drawn, kept for picking: { kind, name, level, open, c (lat/lons), layer }.
   const items = [];
   const bounds = [];
-  // Closed (or unknown) underneath, open on top.
-  const drawn = data.runs.map((run) => ({ run, open: (runsKnown || runsPartly) && isOpenName(run.n, openRuns) })).sort((a, b) => a.open - b.open);
+  // Open terrain as one connected network (public/views.js servedTerrain): the resort's open runs and
+  // lifts in service, and the unnamed connectors between them, so no open run seems to stop short of
+  // a lift. Closed (or unknown) underneath, open on top.
+  const served = V.servedTerrain(data.runs, data.lifts, (n) => (runsKnown || runsPartly) && isOpenName(n, openRuns), (n) => isOpenName(n, openLifts));
+  const drawn = data.runs.map((run, i) => ({ run, open: served.runs[i] })).sort((a, b) => a.open - b.open);
   for (const { run, open } of drawn) {
     // (Black and expert runs light on the dark theme's relief, so they show.)
     const color = (isDarkTheme() && ['black', 'double'].includes(run.l)) ? '#dfe5ec' : TRAIL_COLOR[run.l] ?? '#7a8594';
@@ -1102,8 +1108,8 @@ async function trailMap(r) {
     bounds.push(...run.c);
   }
   const liftColor = isDarkTheme() ? '#ff6b6b' : '#d43a3a';
-  for (const lift of data.lifts) {
-    const open = isOpenName(lift.n, openLifts);
+  for (const [li, lift] of data.lifts.entries()) {
+    const open = served.lifts[li];
     // (Lifts in red, as trail maps draw them: never mistaken for a black run.)
     const layer = Lf.polyline(lift.c, { color: liftColor, weight: open ? 3 : 1.5, opacity: liftsKnown && !open ? 0.45 : 0.95, dashArray: liftsKnown && !open ? '3 4' : null, interactive: false }).addTo(map);
     items.push({ kind: 'lift', name: lift.n, type: lift.t, open, known: liftsKnown || open, color: liftColor, c: lift.c, layer });
@@ -1189,7 +1195,7 @@ async function trailMap(r) {
     } else {
       words.push(LIFT_TYPES[it.type] ?? 'lift');
       const own = (r.lifts?.lifts ?? []).find((l) => isOpenName(it.name, [nameParts(l.name)]));
-      if (own) words.push(({ open: 'open', hold: 'on hold', scheduled: 'scheduled', closed: 'closed' })[own.status] ?? own.status);
+      if (own) words.push(own.status === 'closed' && ranToday.has(own.name) ? 'ran today' : ({ open: 'open', hold: 'on hold', scheduled: 'scheduled', closed: 'closed' })[own.status] ?? own.status);
       else if (it.known) words.push(it.open ? 'open' : 'closed');
       if (own?.hours && own.status !== 'closed') words.push(own.hours);
     }
@@ -2595,8 +2601,9 @@ function startMap() {
     },
     // Aspen's four dots nearly touch: Snowmass and Buttermilk (the upper of the pair) to the left,
     // Aspen Mountain to the right, Highlands (the lower one) below. A-Basin, Keystone and Breck stacked
-    // to the right in that order, as their dots run north to south.
-    labelSides: { snowmass: 'W', buttermilk: 'W', 'aspen-mountain': 'E', 'aspen-highlands': 'S', 'arapahoe-basin': 'E', keystone: 'E', breckenridge: 'E' },
+    // to the right in that order, as their dots run north to south (always: it reads easiest), and
+    // Copper, west of them, to the left, so it never takes a place in that stack.
+    labelSides: { snowmass: 'W', buttermilk: 'W', 'aspen-mountain': 'E', 'aspen-highlands': 'S', 'arapahoe-basin': 'E', keystone: 'E', breckenridge: 'E', 'copper-mountain': 'W' },
   });
   if (useInset) {
     insetEl = document.createElement('div');

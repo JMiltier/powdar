@@ -215,13 +215,15 @@ export function ahead(r, ctx) {
 // A run or lift on the trail map (OpenStreetMap's name) against the resort's list of open ones (its
 // own names): compared loosely, case, punctuation and lift words aside ("Montezuma Express Lift" =
 // "Montezuma Express"); a run's part ("Lower", "Upper") kept apart, so only that part lights up.
-const PART = /\b(upper|lower|middle|mid|top|bottom)\b/g;
-const looseName = (s) => String(s ?? '').toLowerCase().replace(/&/g, 'and').replace(/['’.]/g, '').replace(/[^a-z0-9]+/g, ' ')
+const PART = /\b(upper|lower|middle|mid)\b/g; // (not "top": Vail's Mountain Top Express)
+// (Vail's feeds number their lifts, "Mountaintop Express #4"; OpenStreetMap writes "Mountain Top Express
+// Lift": the numbers and the spacing don't count.)
+const looseName = (s) => String(s ?? '').toLowerCase().replace(/#\s*\d+|\(\d+\)/g, ' ').replace(/&/g, 'and').replace(/['’.]/g, '').replace(/[^a-z0-9]+/g, ' ')
   .replace(/\b(lift|chair|chairlift|express|quad|triple|double|six|high speed|the)\b/g, ' ').replace(/\s+/g, ' ').trim();
 export function nameParts(s) {
   const n = looseName(s);
   const part = (n.match(PART) ?? [])[0] ?? null;
-  return { base: n.replace(PART, ' ').replace(/\s+/g, ' ').trim(), part };
+  return { base: n.replace(PART, ' ').replace(/\s+/g, ''), part };
 }
 export function isOpenName(name, open) {
   if (!name) return false;
@@ -246,4 +248,34 @@ export function nearestOnLine(pts, p) {
   }
   if (pts.length === 1) best = { d: Math.hypot(p.x - pts[0].x, p.y - pts[0].y), x: pts[0].x, y: pts[0].y };
   return best;
+}
+
+// ---------- Trail map: open terrain as a connected whole ----------
+// Which runs and lifts are open, as one network: the resort's open runs (by name) and its lifts in
+// service today, plus the unnamed connectors open terrain needs. OpenStreetMap splits runs into pieces,
+// many unnamed (cat-tracks, merges, the last stretch to a lift), and only named ones can match the
+// resort's list; left closed, an open run seems to stop mid-mountain with no way back to a lift
+// (Keystone, Nov 30, 2026). An unnamed piece is open when its top meets open terrain (an open run or a
+// lift in service) and its bottom does too; repeated, so chains of them fill in. Named runs the resort
+// doesn't list stay closed: its list is the authority. Runs are drawn downhill (first point the top).
+// runs, lifts: [{ n, c: [[lat, lon]…] }]; runOpen(name), liftOn(name): the resort's word on each.
+// → { runs: [bool], lifts: [bool], inferred: Set of run indexes opened as connectors }.
+export function servedTerrain(runs, lifts, runOpen, liftOn) {
+  const R = runs.map((r) => Boolean(r.n) && runOpen(r.n));
+  const Lo = lifts.map((l) => Boolean(l.n) && liftOn(l.n));
+  const inferred = new Set();
+  const meters = (p, q) => Math.hypot((p[0] - q[0]) * 111_000, (p[1] - q[1]) * 111_000 * Math.cos((p[0] * Math.PI) / 180));
+  const NEAR = 35; // (a junction, as mapped)
+  const liftEnds = () => lifts.flatMap((l, i) => (Lo[i] ? [l.c[0], l.c.at(-1)] : []));
+  for (let pass = 0; pass < 12; pass++) {
+    const open = [...runs.flatMap((r, i) => (R[i] ? r.c : [])), ...liftEnds()];
+    let changed = false;
+    runs.forEach((r, i) => {
+      if (R[i] || r.n) return;
+      const meets = (p) => open.some((q) => meters(p, q) <= NEAR);
+      if (meets(r.c[0]) && meets(r.c.at(-1))) { R[i] = true; inferred.add(i); changed = true; }
+    });
+    if (!changed) break;
+  }
+  return { runs: R, lifts: Lo, inferred };
 }
