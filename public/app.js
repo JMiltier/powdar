@@ -1139,12 +1139,25 @@ async function trailMap(r) {
   // Expert runs as a double line, two rails like the trail map's ◆◆ (a wider line, the ground showing
   // down its middle), so they read apart from advanced at a glance, open or closed. (Not dashed: dashes
   // are closed lifts.)
+  // A faded one (closed, or status unknown) is drawn whole in its own layer and the layer faded as one,
+  // like the closed runs around it: fading the wide line and its middle separately left a bright stripe
+  // down the middle that read as an open run (Keystone, Powderhorn, Dec 2, 2026).
   const ground = isDarkTheme() ? '#23272d' : '#ffffff';
+  const fadedPane = (opacity) => {
+    const name = `rails-${Math.round(opacity * 100)}`;
+    if (!map.getPane(name)) {
+      const pane = map.createPane(name);
+      pane.style.opacity = String(opacity);
+      pane.style.zIndex = '399'; // (under the open runs and the lifts)
+    }
+    return name;
+  };
   const runLine = (c, level, color, { weight, opacity }) => {
     if (level !== 'double') return Lf.polyline(c, { color, weight, opacity, interactive: false }).addTo(map);
     const open = weight >= 4;
-    const layer = Lf.polyline(c, { color, weight: open ? 7 : 4.5, opacity: open ? opacity : Math.max(opacity, 0.5), interactive: false }).addTo(map);
-    Lf.polyline(c, { color: ground, weight: open ? 2.6 : 1.7, opacity: 1, interactive: false }).addTo(map);
+    const pane = opacity < 1 ? fadedPane(opacity) : 'overlayPane';
+    const layer = Lf.polyline(c, { color, weight: open ? 7 : 4.5, opacity: 1, interactive: false, pane }).addTo(map);
+    Lf.polyline(c, { color: ground, weight: open ? 2.6 : 1.7, opacity: 1, interactive: false, pane }).addTo(map);
     return layer;
   };
   // Advanced and expert as the resort marks them (its feed's levels, src/lifts.js summarizeLifts), over
