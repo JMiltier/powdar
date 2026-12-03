@@ -482,7 +482,7 @@ function valueFor(r, metricKey = state.metric) {
   if (m.kind === 'dates') {
     const { state: s, date } = r.status;
     const close = r.dates?.close;
-    const daysOut = date ? (Date.parse(date) - Date.parse(state.data.today)) / 864e5 : 0;
+    const daysOut = date ? (Date.parse(date) - Date.parse(dayIn())) / 864e5 : 0;
     // Short on the map; the list and details say how much is open.
     // (Open: a check in the green chip, "Open" for screen readers; short like the rest.)
     if (s === 'open') return { text: '✓', long: 'open', sub: r.status.pct != null ? `${r.status.pct}% of runs` : '', level: 'open', sort: 1e5 + (r.status.pct ?? 0) };
@@ -705,6 +705,12 @@ function rowSub(r) {
 // The past views (−1d, −3d, −7d) come from public/views.js, the same code the build's audit checks
 // (src/audit.js), in this area's context: the data's day, its time zone, now.
 const viewCtx = () => ({ today: state.data.today, tz: areaZone(), now: Date.now() });
+// Today in the area by this phone's clock, never before the data's own day (a phone set wrong can't
+// take the forecast backwards). For what's shown as "Today", and the forecast's first day (applyAhead).
+function dayIn(d = state.data) {
+  const now = V.dateFormat('en-CA', { timeZone: d?.tz ?? areaZone(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  return d?.today && now < d.today ? d.today : now;
+}
 const reportAnchor = () => V.reportAnchor(viewCtx());
 const reportCurrent = (r) => V.reportCurrent(r, viewCtx());
 const last24 = (r) => V.last24(r, viewCtx());
@@ -724,9 +730,18 @@ function byMorning(f) {
 function applyAhead(d) {
   if (!d?.resorts) return;
   const ctx = { today: d.today, tz: d.tz ?? 'America/Denver', now: Date.now(), generated: d.generated };
+  // Past midnight before the next update, the forecast's days start at the real today: the day just
+  // gone drops off and the next is "Today" (the data's own day was still yesterday's: Keystone at
+  // 12:20 AM, Dec 3, 2026, "Today" on Wednesday's forecast).
+  const today = dayIn(d);
   for (const r of d.resorts) {
     const f = r.forecast;
     if (!f) continue;
+    if (Array.isArray(f.days)) {
+      f.allDays ??= f.days;
+      const ahead = f.allDays.filter((x) => x.date >= today);
+      f.days = ahead.length ? ahead : f.allDays;
+    }
     f.build ??= { next72: f.next72, next72Range: f.next72Range };
     const a = V.ahead(r, { ...ctx, generated: d.generated });
     Object.assign(f, { next24: a.n24, next24Range: a.n24Range, next72: a.n72, next72Range: a.n72Range, since: a.since, until: a.until });
@@ -799,7 +814,7 @@ function miniDays(r) {
     const letter = V.dateFormat('en-US', { weekday: 'narrow', timeZone: 'UTC' }).format(new Date(`${d.date}T12:00:00Z`));
     return `<span class="rd ${kind}${v > 0.2 ? ' snow' : ''}"><em>${v >= 1 ? (metric() ? snowNum(v) : `${Math.round(v)}″`) : ''}</em><i style="height:${h}px"></i><small>${esc(letter)}</small></span>`;
   };
-  const label = (d) => `${weekday(d.date, state.data.today)} ${d.snow >= 0.5 ? inches(d.snow) : 'none'}`;
+  const label = (d) => `${weekday(d.date, dayIn())} ${d.snow >= 0.5 ? inches(d.snow) : 'none'}`;
   // One row: the last 5 days, today (highlighted), the next 4.
   return `<span class="rr-days" aria-label="Last 5 days: ${past.map(label).join(', ')}. Today and the next 4: ${future.map(label).join(', ')}">${
     past.map((d) => bar(d, 'past')).join('')}${future.map((d, i) => bar(d, i === 0 ? 'next today' : 'next')).join('')}</span>`;
@@ -896,7 +911,7 @@ function dayMore(d) {
 }
 
 function renderDetail(r) {
-  const today = state.data.today;
+  const today = dayIn();
   const f = r.forecast;
   const rep = r.report;
   const fav = state.favs.has(r.id);
@@ -1466,7 +1481,7 @@ const NEAR_DENVER = new Set(['I-70 / Summit', 'Front Range', 'Vail Valley']);
 function snowSurface(r, which) {
   const out = { score: 0, notes: [] };
   const add = (pts, text) => { out.score += pts; if (text) out.notes.push(text); };
-  const today = state.data.today;
+  const today = dayIn();
   const date = addDays(today, which);
   const wx = r.wx ?? [];
   const day = wx.find((d) => d.date === date);
@@ -2099,7 +2114,7 @@ function seasonSection(r, notes) {
   const nat = naturalDepth(r);
   if (nat?.from === 'station') {
     const at = nat.st.stations ? `${nat.st.stations.length} nearby snow stations` : `${esc(nat.st.name)} snow station`;
-    facts.push(fact('Natural snow on the ground', `${depth(nat.v)} <small class="muted">at ${at}, ${esc(weekday(nat.st.latest.date, state.data.today) === 'Today' ? 'today' : monthDay(nat.st.latest.date))}</small>`));
+    facts.push(fact('Natural snow on the ground', `${depth(nat.v)} <small class="muted">at ${at}, ${esc(weekday(nat.st.latest.date, dayIn()) === 'Today' ? 'today' : monthDay(nat.st.latest.date))}</small>`));
     notes.push(`Natural snow on the ground: measured at ${nat.st.stations ? `${nat.st.stations.map((x) => sourceLink(SNOTEL_SITE(x.id), x.name)).join(' and ')} (averaged), their daily readings` : `${sourceLink(SNOTEL_SITE(r.station), `the ${nat.st.name} SNOTEL station`)}, its daily reading`}; the resort’s own slopes can differ with elevation and wind.`);
   } else if (nat) {
     facts.push(fact('Natural snow on the ground', `about ${depth(nat.v)} <small class="muted">(est.)</small>`));
@@ -3284,6 +3299,7 @@ if (!state.firstVisit) {
   history.replaceState(null, '', location.pathname);
 }
 state.data = read(`${STORE.data}:${state.code}`, null) ?? (state.code === 'CO' ? read(STORE.data, null) : null);
+applyAhead(state.data); // (the saved copy too: its days and forward views as of now)
 startMap();
 render();
 load();
