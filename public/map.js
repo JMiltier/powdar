@@ -263,6 +263,7 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
   if (extend) bounds.extend(extend);
   // A state with a single resort still needs some area around it.
   if (bounds.getNorthEast().distanceTo(bounds.getSouthWest()) < 40000) bounds.extend(bounds.getCenter().toBounds(80000));
+  const gone = new AbortController(); // (aborted by destroy: listeners outside the map go with it)
   const map = L.map(el, {
     zoomControl: false, attributionControl: false, zoomSnap: 0, inertia: false, 
     dragging: false, touchZoom: false, doubleClickZoom: false, scrollWheelZoom: false, boxZoom: false, keyboard: false,
@@ -449,8 +450,10 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
       hg.putImageData(out, 0, 0);
       source = hi;
     }
-    // Drawn at the screen's real pixel density (crisp on phones), smoothed rather than blocky.
-    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    // Drawn at the screen's pixel density up to 2× (smoothed rather than blocky): past that a smooth
+    // field looks no different, and a whole-screen picture at a phone's 2.6× is ~10 MB, kept for each
+    // layer and radar frame.
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const big = document.createElement('canvas');
     big.width = Math.round(size.x * dpr);
     big.height = Math.round(size.y * dpr);
@@ -490,6 +493,9 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
     }
     // (Encoded off the main thread, unlike toDataURL; the memory's freed when the picture is dropped.)
     const blob = await new Promise((done) => big.toBlob(done, 'image/png'));
+    // (The working canvases let go of their pixels now, not whenever memory is next cleaned up: on a
+    // phone they're tens of MB a picture.)
+    for (const c of [big, small, source]) { c.width = 0; c.height = 0; }
     const url = URL.createObjectURL(blob);
     const overlay = L.imageOverlay(url, map.getBounds(), { pane: 'snow', interactive: false });
     overlay.coverage = painted / (w * h);
@@ -657,6 +663,8 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
       radarTimer = setInterval(() => { if (!document.hidden) drawLayer(); }, 180000);
     } else {
       playing = false;
+      // (Off the radar, its cached frames go: a few MB each, kept only while it's showing.)
+      for (const t of [...frameCache.keys()]) dropFrame(t);
     }
   }
 
@@ -1616,7 +1624,7 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
   map.on('click', (e) => pickNear(e.originalEvent.clientX, e.originalEvent.clientY));
   map.on('movestart zoomstart', closeChooser);
   // Any touch outside the list closes it (a label, the panel, the buttons…), as does a new view.
-  document.addEventListener('pointerdown', (e) => { if (chooser && !chooser.contains(e.target)) closeChooser(); }, true);
+  document.addEventListener('pointerdown', (e) => { if (chooser && !chooser.contains(e.target)) closeChooser(); }, { capture: true, signal: gone.signal });
 
   // The West: a bubble per area (its best number for the current view) beside its resorts' dots.
   const bubbles = new Map();
@@ -1712,8 +1720,18 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
       drawLayer();
     },
     // Switching states: remove this map entirely.
+    // (Everything it holds let go: a listener left on the page kept a whole old map alive, pins,
+    // pictures and all, each time the area changed.)
     destroy() {
+      gone.abort();
+      clearInterval(radarTimer);
+      clearTimeout(playTimer);
+      for (const t of [...frameCache.keys()]) dropFrame(t);
+      overlay?.dispose?.();
       map.remove();
+      // (Leaflet 1.9.4's remove() leaves its scroll listener on the container: #map is reused for each
+      // area, so through it every old map, pins and all, stayed alive.)
+      L.DomEvent.off(el, 'scroll', map._onScroll, map);
     },
     // Screen size or panels changed: refit everything and lay the labels out again.
     refit() {

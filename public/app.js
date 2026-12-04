@@ -1075,6 +1075,7 @@ function renderDetail(r) {
     ${notes.length ? `<h3 class="section">About the data</h3><ul class="notes">${notes.map((n) => `<li>${n}</li>`).join('')}</ul>` : ''}`;
   if (r.cams?.cams?.length) refreshCamAges(r);
   const fresh = $(`.trail-map[data-trail="${r.id}"]`);
+  if (!keptParts) dropTrailMap();
   if (keptParts && fresh) {
     fresh.replaceWith(kept);
     // (Its caption and key too: the map's taps write to that caption.)
@@ -1090,6 +1091,15 @@ const trailSig = (r) => JSON.stringify([r.id, isDarkTheme(), r.lifts?.runList?.m
 // runs and lifts bold, the rest faded. Pinch (or double-tap) to zoom; once zoomed in it pans, so a
 // one-finger swipe over it at first still scrolls the page.
 const trailCache = new Map();
+// The trail map on screen (one at a time): the one before is taken down when another is drawn. A
+// Leaflet map left behind is kept alive by its window listeners, with all its tiles and runs: browsing
+// resort after resort, the page grew until Chrome closed it ("Can't open this page", Dec 2026).
+let liveTrail = null; // { el, map }
+function dropTrailMap(except = null) {
+  if (!liveTrail || liveTrail.el === except) return;
+  try { liveTrail.map.remove(); } catch { /* already gone */ }
+  liveTrail = null;
+}
 let trailPick = null; // { id, kind, name, at }: the run or lift picked on a trail map
 const isDarkTheme = () => document.documentElement.dataset.theme === 'dark';
 const TRAIL_COLOR = { green: '#1f9d55', blue: '#2f6fde', black: '#1b1f24', double: '#1b1f24', park: '#e07b16' };
@@ -1118,7 +1128,9 @@ async function trailMap(r) {
   // On a phone: two fingers zoom and move it (a pinch pans as it zooms), one finger always scrolls the
   // page. With a mouse: + and − to zoom, and dragging once zoomed in.
   const touch = matchMedia('(pointer: coarse)').matches;
+  dropTrailMap(el);
   const map = Lf.map(el, { zoomControl: !touch, attributionControl: false, dragging: false, scrollWheelZoom: false, tap: true, zoomSnap: 0.25, maxZoom: 17 });
+  liveTrail = { el, map };
   if (!touch) map.zoomControl.setPosition('topright');
   Lf.tileLayer(isDarkTheme() ? 'https://services.arcgisonline.com/arcgis/rest/services/Elevation/World_Hillshade_Dark/MapServer/tile/{z}/{y}/{x}' : 'https://services.arcgisonline.com/arcgis/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 16, maxZoom: 17, detectRetina: true }).addTo(map);
   const openRuns = (r.lifts?.runList ?? []).map((x) => nameParts(x.name));
