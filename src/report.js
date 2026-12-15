@@ -568,16 +568,20 @@ export async function pool(items, limit, fn) {
 // snowLog. Counting an afternoon update as that day's own double-counted the night before: Beaver
 // Creek, Nov 21, 2026, a Friday-night storm logged on both days, 21″ for 3 days its 7-day total of
 // 13.8″ ruled out.)
+// (A report posted after midnight but before 4 AM is the day before's, updated overnight: Alta posts
+// every hour, and its 1 AM "6″ in 24 hours" started a day not over till 7 AM, its hours overlapping
+// the morning's report already logged: Alta's week read 27″ against its neighbors' 15″, Dec 15, 2026.)
+export const EARLY_HOUR = 4;
 export function reportDay(updated, today) {
   if (!updated) return addDays(today, -1);
   const d = /^\d{4}-\d{2}-\d{2}$/.test(updated) ? null : new Date(updated);
-  const day = d ? localDate(d) : updated;
+  const day = d ? (localHour(d.getTime()) < EARLY_HOUR ? addDays(localDate(d), -1) : localDate(d)) : updated;
   if (day < addDays(today, -2)) return null;
   return addDays(day, -1);
 }
-// An update from noon on: the morning's report revised during the day (its 24 hours now reach into
-// today's snow).
-const lateUpdate = (updated) => Boolean(updated && !/^\d{4}-\d{2}-\d{2}$/.test(updated) && localHour(Date.parse(updated)) >= 12);
+// An update from noon on (or overnight, before 4 AM): the morning's report revised (its 24 hours now
+// reach into the day after's snow).
+const lateUpdate = (updated) => Boolean(updated && !/^\d{4}-\d{2}-\d{2}$/.test(updated) && (localHour(Date.parse(updated)) >= 12 || localHour(Date.parse(updated)) < EARLY_HOUR));
 
 // open: the resort is open now; openedOn: the day it opened. A resort that isn't open isn't measuring:
 // its 0″ isn't logged (snow it does report, is), and its logged 0″ days, and any from before it
@@ -585,9 +589,12 @@ const lateUpdate = (updated) => Boolean(updated && !/^\d{4}-\d{2}-\d{2}$/.test(u
 // storm the week before it opened; Kirkwood's placeholder page, 0″ under two feet).
 // The morning's report sets its day; a later update only fills a day with none. Its 48- and 72-hour
 // figures set the days before (the resort's own later word on them: they correct what was logged).
-export function snowLog(prev, today, report, modelPast = {}, { open = true, openedOn = null } = {}) {
+export function snowLog(prev, today, report, modelPast = {}, { open = true, openedOn = null, now = null } = {}) {
   const log = new Map((prev ?? [])
     .filter((e) => e.date >= addDays(today, -14) && !(e.snow === 0 && (!open || (openedOn && e.date < openedOn))))
+    // (Before 4 AM, yesterday's report day isn't over: nothing can have logged it yet but an overnight
+    // update, which isn't its report. See reportDay.)
+    .filter((e) => !(now != null && localHour(now) < EARLY_HOUR && e.date >= addDays(today, -1)))
     .map((e) => [e.date, { ...e }]));
   const set = (date, v) => {
     if (v == null || v < 0) return;
@@ -1286,7 +1293,7 @@ export async function buildReport({ region: R = REGIONS.CO, fetch: fetchFn = fet
       terrainLog: terrainLog(prevResorts[r.id]?.terrainLog, today, report?.trails?.open ?? null, (liftsById[r.id] ?? report?.lifts)?.open ?? null),
       // What the resort reported falling, day by day (see snowLog).
       snowLog: snowLog((prevResorts[r.id]?.snowLog ?? []).filter((e) => !R.logsFrom?.[r.id] || e.date >= R.logsFrom[r.id])
-        .map((e) => (R.logFixes?.[r.id]?.[e.date] != null ? { ...e, snow: R.logFixes[r.id][e.date] } : e)), today, report, rawPast[i], { open: Boolean(facts.isOpen || (facts.opened && facts.open && facts.open <= today)), openedOn: facts.open && facts.open <= today ? facts.open : null }),
+        .map((e) => (R.logFixes?.[r.id]?.[e.date] != null ? { ...e, snow: R.logFixes[r.id][e.date] } : e)), today, report, rawPast[i], { open: Boolean(facts.isOpen || (facts.opened && facts.open && facts.open <= today)), openedOn: facts.open && facts.open <= today ? facts.open : null, now: now.getTime() }),
       aspect: r.aspect ?? null,
       noaa: noaaSnow[i] ?? null,
       avgSnow: r.avgSnow ?? null,

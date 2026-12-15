@@ -2788,11 +2788,13 @@ async function liveCsc(data) {
 function logReport(r, today) {
   const p = Object.fromEntries(V.dateFormat('en-CA', { timeZone: areaZone(), year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', hourCycle: 'h23' })
     .formatToParts(new Date(isoMs(r.report.updated))).map((x) => [x.type, x.value]));
-  const ymd = `${p.year}-${p.month}-${p.day}`;
+  // (Before 4 AM: the day before's report, updated overnight, as the build has it: src/report.js reportDay.)
+  const early = Number(p.hour) < 4;
+  const ymd = early ? addDays(`${p.year}-${p.month}-${p.day}`, -1) : `${p.year}-${p.month}-${p.day}`;
   const day = addDays(ymd, -1);
   const { new24, new48, new72 } = r.report;
   if (ymd < addDays(today, -2) || new24 == null) return;
-  const late = Number(p.hour) >= 12;
+  const late = early || Number(p.hour) >= 12;
   const log = new Map((r.snowLog ?? []).map((e) => [e.date, { ...e }]));
   const set = (date, v) => {
     const e = log.get(date) ?? { date, snow: 0 };

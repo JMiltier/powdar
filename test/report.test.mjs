@@ -410,3 +410,16 @@ test('a feed listing only the open part: the mountain size from its trail map, m
   // A whole-mountain feed keeps its own totals (Vail: 31 lifts, the map 30).
   assert.deepEqual(withMountainSize({ lifts: { open: 9, total: 31 } }, { lifts: 30, runs: 300 }).lifts, { open: 9, total: 31 });
 });
+
+test('a report posted overnight (before 4 AM) is the day before\'s, updated: it opens no day (Alta, hourly, Dec 15, 2026)', async () => {
+  const { snowLog, reportDay } = await import('../src/report.js');
+  // Alta's 1 AM report, "6″ in the last 24 hours": the morning's report of Dec 14 (5″, for Dec 13) stands,
+  // and Dec 14 isn't logged (its day runs to 7 AM Dec 15).
+  assert.equal(reportDay('2026-12-15T08:00:00.000Z', '2026-12-15'), '2026-12-13');
+  const prev = [{ date: '2026-12-12', snow: 9 }, { date: '2026-12-13', snow: 5 }, { date: '2026-12-14', snow: 6 }];
+  const log = snowLog(prev, '2026-12-15', { new24: 6, updated: '2026-12-15T08:00:00.000Z' }, {}, { now: Date.parse('2026-12-15T08:30:00Z') });
+  assert.deepEqual(log.map((e) => [e.date, e.snow]), [['2026-12-12', 9], ['2026-12-13', 5]]);
+  // At 6 AM, the morning's report sets Dec 14.
+  const morning = snowLog(log, '2026-12-15', { new24: 7, updated: '2026-12-15T13:00:00.000Z' }, {}, { now: Date.parse('2026-12-15T13:30:00Z') });
+  assert.deepEqual(morning.map((e) => [e.date, e.snow]), [['2026-12-12', 9], ['2026-12-13', 5], ['2026-12-14', 7]]);
+});
