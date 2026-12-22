@@ -342,11 +342,11 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
     const w = Math.max(1, Math.round((size.x / 2.5) * k));
     const h = Math.max(1, Math.round((size.y / 2.5) * k));
     // (NOAA now and then answers once without the header that lets us read the picture: ask once more.)
-    const url = src(w, h, sw, ne);
-    let img = await loadImage(url);
+    const from = src(w, h, sw, ne);
+    let img = await loadImage(from);
     if (!img) {
       await new Promise((ok) => setTimeout(ok, 1500));
-      img = await loadImage(`${url}&again=1`);
+      img = await loadImage(`${from}&again=1`);
     }
     if (!img) throw new Error('picture failed to load');
     const small = document.createElement('canvas');
