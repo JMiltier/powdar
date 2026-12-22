@@ -341,12 +341,14 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
     const k = Math.max(1, (ne.x - sw.x) / (size.x / 2.5) / maxCell);
     const w = Math.max(1, Math.round((size.x / 2.5) * k));
     const h = Math.max(1, Math.round((size.y / 2.5) * k));
-    // (NOAA now and then answers once without the header that lets us read the picture: ask once more.)
+    // (NOAA's map server answers some requests with an error 500, then works moments later: ask again,
+    // and once more for the snow, which has nothing else to show.)
     const from = src(w, h, sw, ne);
     let img = await loadImage(from);
-    if (!img) {
-      await new Promise((ok) => setTimeout(ok, 1500));
-      img = await loadImage(`${from}&again=1`);
+    for (const wait of src === snowExport ? [1500, 4000] : [1500]) {
+      if (img) break;
+      await new Promise((ok) => setTimeout(ok, wait));
+      img = await loadImage(`${from}&again=${wait}`);
     }
     if (!img) throw new Error('picture failed to load');
     const small = document.createElement('canvas');
