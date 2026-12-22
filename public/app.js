@@ -42,7 +42,7 @@ const STATE_CODES = !ALL_STATES ? new Set(AREAS.map((a) => a.code)) : new Set(["
 const validCode = (c) => (c && STATE_CODES.has(String(c).toUpperCase()) ? String(c).toUpperCase() : null);
 const STORE = {
   data: 'cs:data', favs: 'cs:favs', metric: 'cs:metric', snowDepth: 'cs:snowCover', layer: 'cs:layer', openOnly: 'cs:openOnly', favsOnly: 'cs:favsOnly', pass: 'cs:pass', sort: 'cs:sort', order: 'cs:order', unit: 'cs:unit', dist: 'cs:dist', labels: 'cs:labels', snowStyle: 'cs:snowStyle2', panel: 'cs:panel',
-  state: 'cs:state', states: 'cs:states', theme: 'cs:theme', westHint: 'cs:westHint',
+  state: 'cs:state', states: 'cs:states', theme: 'cs:theme',
 };
 const RELOAD_AFTER_MS = 10 * 60_000;
 const WIDE = window.matchMedia('(min-width: 900px)');
@@ -135,7 +135,7 @@ const state = {
   // (just the map). (An older saved true/false means all/dots.)
   marks: ((v) => (v === true ? 'all' : v === false ? 'dots' : ['all', 'dots', 'none'].includes(v) ? v : 'all'))(read(STORE.labels, 'all')),
   dist: read(STORE.dist, 'imperial'), // snow, depth and wind: 'imperial' (in, mph) or 'metric' (cm, km/h)
-  sort: read(STORE.sort, 'name'),
+  sort: read(STORE.sort, 'value'),
   order: read(STORE.order, []), // the user's own order (sort "mine"), resort ids // the list: 'name' (A–Z), 'value' (the map view's number) or 'open'
   // The map overlay: 'snow' (on the ground; the default), 'radar', 'outlook' or 'none'.
   layer: read(STORE.layer, null) ?? (read(STORE.snowDepth, true) ? 'snow' : 'none'),
@@ -377,14 +377,14 @@ function legendFor(layer) {
   if (layer === 'outlook') {
     return `<span class="legend-title">${esc(seasonSpan(state.outlookSeason))} outlook</span><span class="legend-keys"><span>Drier</span><i class="ramp ramp-outlook" aria-hidden="true"></i><span>Wetter</span><span class="muted">· ${esc(seasonSpan(state.outlookSeason))}</span></span>`;
   }
-  // The style's name (tap to cycle), then labeled depth steps colored as the map draws them.
+  // What the colors are (not the view's new snow; tap to change how they're drawn), then depth steps colored as the map draws them.
   const ramp = state.snowStyle === 'color' ? SNOW_COLOR : SNOW_RAMP;
   const step = (cls, label) => {
     const [r, g, b, a] = ramp[cls];
     return `<span class="depth-step"><i style="background:linear-gradient(rgba(${r},${g},${b},${(a / 255).toFixed(2)}),rgba(${r},${g},${b},${(a / 255).toFixed(2)})),#6f7886"></i>${label}</span>`;
   };
   const next = SNOW_STYLES[(SNOW_STYLES.indexOf(state.snowStyle) + 1) % SNOW_STYLES.length];
-  return `<button type="button" class="snow-style" data-snow-cycle aria-label="Snow drawn as: ${SNOW_STYLE_NAMES[state.snowStyle]}. Tap for ${SNOW_STYLE_NAMES[next]}.">${SNOW_STYLE_NAMES[state.snowStyle]}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 0 1 8.6-3.5M13 8a5 5 0 0 1-8.6 3.5M11.5 2v2.7H8.8M4.5 14v-2.7h2.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  return `<button type="button" class="snow-style" data-snow-cycle aria-label="Snow on the ground, drawn as: ${SNOW_STYLE_NAMES[state.snowStyle]}. Tap for ${SNOW_STYLE_NAMES[next]}.">Snow on ground<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 0 1 8.6-3.5M13 8a5 5 0 0 1-8.6 3.5M11.5 2v2.7H8.8M4.5 14v-2.7h2.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <span class="legend-keys depth-steps">${(metric() ? ['3 cm', '10 cm', '30 cm', '60 cm', '1.5 m', '2.4 m+'] : ['1″', '4″', '1′', '2′', '5′', '8′+']).map((t, k) => step([0, 2, 3, 4, 6, 7][k], t)).join('')}</span>`;
 }
 
@@ -607,7 +607,17 @@ function availableMetrics() {
   // inches at a resort. That signal is the "stormy pattern" note instead: see stormy().)
   return ['past7', 'past72', 'new24', 'next24', 'next72', 'base', ...(hasDates ? ['dates'] : [])];
 }
+// Until a view is picked: the last 24 hours if anywhere got an inch, else by morning, else the next 3
+// days (whichever first has an inch to show). Settled once per visit, so it doesn't change underfoot.
+let opened = read(STORE.metric, null) != null;
+function openingView() {
+  if (opened || !state.data?.resorts?.length) return;
+  opened = true;
+  const has = (k) => state.data.resorts.some((r) => (METRICS[k].get(r) ?? 0) >= 1);
+  state.metric = ['new24', 'next24', 'next72'].find(has) ?? 'new24';
+}
 function syncRibbon() {
+  openingView();
   const avail = availableMetrics();
   if (state.metric === 'depth') state.metric = 'base'; // its old name
   if (state.metric === 'next14' || state.metric === 'next7') state.metric = 'next72'; // (the old 14- and 7-day views)
@@ -621,9 +631,9 @@ const isOpenish = (r) => r.status.state === 'open' || r.status.state === 'likely
 // all: every resort regardless of "Open now" (the map always shows them all, so it never moves).
 function ordered(all = false) {
   return state.data.resorts
-    .filter((r) => all || matches(r))
+    .filter((r) => all || (matches(r) && (state.sort !== 'mine' || state.favs.has(r.id))))
     .map((r) => ({ r, v: valueFor(r) }))
-    // A–Z unless asked otherwise; favorites and filters never reorder anything.
+    // The most of what the map shows first, unless asked otherwise; favorites and filters never reorder anything.
     .sort((a, b) => (state.sort === 'value' ? b.v.sort - a.v.sort : state.sort === 'open' ? openRank(b.r) - openRank(a.r)
       : state.sort === 'mine' ? myRank(a.r) - myRank(b.r) : 0)
       || a.r.name.localeCompare(b.r.name));
@@ -646,11 +656,16 @@ const legendHtml = (layer) => legendFor(layer);
 
 const buildStale = (data) => Date.now() - Date.parse(data?.generated ?? 0) > 3_600_000;
 
-// A quiet view with snow on the way: the headline names it, and a tap goes to +3d.
+// The headline speaks for the pass and ★ filters now on (every resort when nothing matches).
+function headlineResorts(data) {
+  const shown = data.resorts.filter(matches);
+  return shown.length ? shown : data.resorts;
+}
+// A quiet view with snow on the way: the headline names it, and a tap goes to the next 3 days.
 function snowComing(data) {
   if (state.metric === 'next72') return null;
   const next = METRICS.next72.get;
-  const best = data.resorts.reduce((a, r) => ((next(r) ?? 0) > (a ? next(a) : 0) ? r : a), null);
+  const best = headlineResorts(data).reduce((a, r) => ((next(r) ?? 0) > (a ? next(a) : 0) ? r : a), null);
   if (!best || next(best) < 1) return null;
   const when = state.metric === 'next24' ? 'Quiet until morning' : 'No new snow';
   return `${when} · <button type="button" class="coming" data-goto-metric="next72" aria-label="Next 3 days: ${esc(best.name)} ${esc(inches(next(best)))}. Show the 3-day forecast">+3d: <strong>${esc(best.name)} ${inches(next(best))}</strong></button>`;
@@ -662,18 +677,19 @@ function renderHeadline() {
   // off, and nothing on the map moves for it. On the West, each area's row says it instead.)
   $('#stormy').hidden = !areaStormy(data);
   const m = METRICS[state.metric];
+  const resorts = headlineResorts(data);
   let text;
   if (m.kind === 'dates') {
-    const open = data.resorts.filter((r) => r.status.state === 'open').length;
-    const next = data.resorts.filter((r) => r.status.state === 'soon').sort((a, b) => a.status.date.localeCompare(b.status.date))[0];
+    const open = resorts.filter((r) => r.status.state === 'open').length;
+    const next = resorts.filter((r) => r.status.state === 'soon').sort((a, b) => a.status.date.localeCompare(b.status.date))[0];
     text = `<strong>${open} open</strong>${next ? ` · next: <strong>${esc(next.name)}</strong> ${esc(next.status.label.replace('Opens ', ''))}` : ''}`;
   } else {
-    const best = [...data.resorts].sort((a, b) => (m.get(b) ?? -1) - (m.get(a) ?? -1))[0];
+    const best = [...resorts].sort((a, b) => (m.get(b) ?? -1) - (m.get(a) ?? -1))[0];
     const v = best && m.get(best);
     if (m.kind === 'base') {
       text = v ? `${m.top}: <strong>${esc(best.name)} ${depth(v)}</strong>` : 'No snow on the ground yet';
     } else if (m.kind === 'season') {
-      const pcts = data.resorts.map((r) => m.get(r)).filter((p) => p != null);
+      const pcts = resorts.map((r) => m.get(r)).filter((p) => p != null);
       const above = pcts.filter((p) => p > 110).length;
       const below = pcts.filter((p) => p < 90).length;
       text = pcts.length
@@ -681,7 +697,7 @@ function renderHeadline() {
         : 'Too early in the season to compare snowpack with normal';
     } else {
       const quiet = { new24: 'No new snow in the last 24 hrs', next24: 'No real snow by morning', next72: 'No real snow in the next 3 days', past72: 'No new snow in the last 3 days', past7: 'No new snow in the last 7 days' };
-      text = v >= 1 ? `${m.top}: <strong>${esc(best.name)} ${inches(v)}</strong>` : snowComing(data) ?? quiet[state.metric];
+      text = v >= 1 ? `${state.metric === 'next24' ? `Most ${byMorning(best.forecast)}` : m.top}: <strong>${esc(best.name)} ${inches(v)}</strong>` : snowComing(data) ?? quiet[state.metric];
     }
   }
   // When the data is from rides along at the end (tap it to refresh, as the old "Updated" line did).
@@ -690,7 +706,7 @@ function renderHeadline() {
 }
 
 // "Open · 3 of 24 lifts · 2% of runs", "Opens Fri, Nov 20", …
-// "Mine": the user's order (resorts they haven't placed yet go last, A–Z).
+// "Mine": the starred resorts only, in the user's order (ones they haven't placed yet go last, A–Z).
 const myRank = (r) => { const i = state.order.indexOf(r.id); return i < 0 ? 1e6 : i; };
 
 // Open first: open, then probably open, opening soon (soonest first), then the rest.
@@ -843,7 +859,6 @@ function miniDays(r) {
 
 // Each resort as a card: status, then the numbers that matter side by side (the map's current view
 // highlighted).
-const CARD_STATS = [['past72', '−3d'], ['new24', '−1d'], ['next24', '+1d'], ['next72', '+3d'], ['base', 'Base'], ['season', 'Pack\u202f%']];
 function cardSub(r) {
   const s = r.status;
   const lifts = r.report?.lifts ?? (r.lifts?.total ? { open: r.lifts.open, total: r.lifts.total } : null);
@@ -860,7 +875,7 @@ function renderList() {
       <button type="button" data-sort="name" aria-pressed="${state.sort === 'name'}">A–Z</button>
       <button type="button" data-sort="value" aria-pressed="${state.sort === 'value'}">${esc(METRIC_LABEL[state.metric] ?? 'Value')}</button>
       <button type="button" data-sort="open" aria-pressed="${state.sort === 'open'}">Open first</button>
-      <button type="button" data-sort="mine" aria-pressed="${state.sort === 'mine'}">Mine</button>
+      <button type="button" data-sort="mine" aria-pressed="${state.sort === 'mine'}" aria-label="My starred resorts">★ Mine</button>
     </div>`;
   const rows = ordered().map(({ r }) => {
     const fav = state.favs.has(r.id);
@@ -895,7 +910,9 @@ function renderList() {
       </span>
     </button>`;
   }).join('');
-  $('#list').innerHTML = overviewCard() + sortBar + (rows || `<p class="empty">${state.openOnly && !state.favsOnly && state.pass === 'all' ? 'Nothing open yet.' : 'No resorts match these filters.'} <button type="button" class="link" data-clear-filters>Show all</button></p>`);
+  $('#list').innerHTML = picksRow() + overviewCard() + sortBar + (rows || (state.sort === 'mine' && !state.data.resorts.some((r) => state.favs.has(r.id))
+    ? `<p class="empty">No starred resorts in ${esc(stateName())} yet. Open a resort and tap its ☆ to add it here. <button type="button" class="link" data-sort="value">Show all</button></p>` : '')
+    || `<p class="empty">${state.openOnly && !state.favsOnly && state.pass === 'all' ? 'Nothing open yet.' : 'No resorts match these filters.'} <button type="button" class="link" data-clear-filters>Show all</button></p>`);
 }
 
 // Wind for a day column: the strongest speed in the Weather Service's wording ("10 to 15 mph"), with
@@ -1558,16 +1575,18 @@ const windMph = (s) => Math.max(0, ...String(s ?? '').match(/\d+/g)?.map(Number)
 //  - The resort's own surface report, and whether the base is mostly machine-made.
 const SUN_EXPOSURE = { S: 1.5, SW: 1.5, W: 1.3, SE: 1.3, E: 1.1, NW: 0.9, NE: 0.8, N: 0.7 };
 const NEAR_DENVER = new Set(['I-70 / Summit', 'Front Range', 'Vail Valley']);
+// New snow on the slopes now: the last report's 24 hours, and what's fallen since it (estimated).
+const freshNow = (r) => (last24(r).v ?? 0) + (r.forecast?.since ?? 0);
 function snowSurface(r, which) {
-  const out = { score: 0, notes: [] };
-  const add = (pts, text) => { out.score += pts; if (text) out.notes.push(text); };
+  const out = { score: 0, notes: [], cons: [] }; // (cons: the notes that count against it)
+  const add = (pts, text) => { out.score += pts; if (text) { out.notes.push(text); if (pts < 0) out.cons.push({ pts, text }); } };
   const today = dayIn();
   const date = addDays(today, which);
   const wx = r.wx ?? [];
   const day = wx.find((d) => d.date === date);
   const before = wx.find((d) => d.date === addDays(date, -1));
   const f = r.forecast;
-  const fresh = which === 0 ? (last24(r).v ?? 0) : (f?.days?.[0]?.snow ?? 0);
+  const fresh = which === 0 ? freshNow(r) : (f?.days?.[0]?.snow ?? 0);
 
   // Untouched terrain.
   const opened = r.dates?.open && r.status.state === 'open' ? Math.round((Date.parse(date) - Date.parse(r.dates.open)) / 864e5) : null;
@@ -1588,7 +1607,7 @@ function snowSurface(r, which) {
 
   // Refreshes: light snow on most of the last few days (the resort's 24-hour report for today).
   const past = (f?.pastDays ?? []).map((d) => d.snow ?? 0).reverse(); // yesterday first
-  const recent = which === 0 ? [last24(r).v ?? past[0] ?? 0, ...past.slice(1, 4)] : [f?.days?.[0]?.snow ?? 0, last24(r).v ?? past[0] ?? 0, ...past.slice(1, 3)];
+  const recent = which === 0 ? [last24(r).v == null && past[0] ? past[0] : fresh, ...past.slice(1, 4)] : [f?.days?.[0]?.snow ?? 0, last24(r).v ?? past[0] ?? 0, ...past.slice(1, 3)];
   const snowyDays = recent.filter((v) => v >= 1).length;
   if (snowyDays >= 3) add(8, `light snow ${snowyDays} of the last 4 days: soft, refreshed`);
   else if (snowyDays === 2 && fresh < 6) add(4, 'refreshed by recent light snow');
@@ -1662,7 +1681,7 @@ function dayScore(r, which) {
   if (!day) return null;
   // Fresh snow on the slopes that morning: today, the last 24 hours (the resort's report first);
   // tomorrow, what falls today and overnight.
-  const fresh = which === 0 ? (last24(r).v ?? 0) : (f.days[0]?.snow ?? 0);
+  const fresh = which === 0 ? freshNow(r) : (f.days[0]?.snow ?? 0);
   const during = day.snow ?? 0;
   const trails = r.report?.trails;
   const runs = trails?.total ? trails.open / trails.total : null;
@@ -1684,7 +1703,7 @@ function dayScore(r, which) {
   const q = snowSurface(r, which);
   score += q.score;
   const reasons = [];
-  if (fresh >= 1) reasons.push(`${inches(fresh)} fresh`);
+  if (fresh >= 1) reasons.push(which === 0 ? `${inches(fresh)} fresh` : `${inches(fresh)} today and overnight`);
   if (during >= 1) reasons.push(`${inches(during)} more during the day`);
   if (runs != null) reasons.push(`${Math.round(runs * 100)}% of runs open`);
   else if (lifts) reasons.push(`${lifts.open} of ${tot(lifts)} lifts`);
@@ -1694,7 +1713,13 @@ function dayScore(r, which) {
   // What the snow will be like leads (after any fresh snow, which is first).
   reasons.splice(fresh >= 1 ? 1 : 0, 0, ...q.notes.slice(0, 2));
   if (which === 0 && r.night) reasons.unshift(`lifts to ${hourText(r.night.until)}`);
-  return { r, score, reasons };
+  // The short version, for the list's cards: what's good about it, then the main drawback by itself.
+  // (Wind and bitter cold count together: a day at −5° and 30 mph is one drawback, not two.)
+  const raw = [hi != null && hi < 5 ? `a high of ${deg(hi)}` : null, wind >= 25 ? `windy, ${windNum(wind)} ${windUnit()}` : null].filter(Boolean);
+  const cons = [...q.cons, ...(raw.length ? [{ pts: (wind >= 25 ? -12 : 0) + (hi != null && hi < 5 ? -6 : 0), text: raw.join(' and ') }] : [])].sort((a, b) => a.pts - b.pts);
+  const but = cons[0]?.text.replace(/^melt-freeze:.*?, so /, '').replace(/^huge dump: /, '') ?? null;
+  const pros = reasons.filter((t) => !q.cons.some((c) => c.text === t) && !/^(windy|breezy)/.test(t));
+  return { r, score, reasons, pros, but };
 }
 // scope: 'all', 'favs' (starred), or 'filter' (the pass and ★ filters now on).
 // Late afternoon on, today's pick is for tonight: among resorts with night skiing still to come.
@@ -1711,18 +1736,19 @@ function bestBets(which, scope = 'all') {
     .map((r) => dayScore(r, which)).filter(Boolean).sort((a, b) => b.score - a.score);
 }
 const addDaysIso = (iso, n) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
-function bestBetCard(which, scope = 'all') {
+function bestBetCard(which, scope = 'all', most = 4) {
   const bets = bestBets(which, scope);
   if (!bets.length) return '';
   const [top, next] = bets;
   const when = which === 0 ? (tonight() ? 'tonight' : 'today') : 'tomorrow';
-  const label = scope === 'all' ? `Best bet ${when}` : `${scopeName(scope)} ${when}`;
+  const label = scope === 'all' ? `Best bet ${when}` : scope === 'favs' || state.favsOnly ? `Your best ${when}` : `Best ${scopeName(scope)} ${when}`;
   return `
     <button type="button" class="best-bet${scope !== 'all' ? ' best-fav' : ''}" data-open="${esc(top.r.id)}">
       <small>${esc(label)}</small>
       <b>${esc(top.r.name)}</b>
-      <span>${esc(top.reasons.slice(0, 4).join(' · '))}</span>
-      ${next ? `<em>Next best: ${esc(next.r.name)}</em>` : ''}
+      <span>${esc((most > 2 ? top.reasons : top.pros).slice(0, most).join(' · '))}</span>
+      ${most <= 2 && top.but ? `<span class="best-but">But ${esc(top.but)}</span>` : ''}
+      ${next && most > 2 ? `<em>Next best: ${esc(next.r.name)}</em>` : ''}
     </button>`;
 }
 
@@ -1813,18 +1839,17 @@ function todaySection() {
         </div>`).join('')}` : ''}`;
 }
 
-// One line for the card: today's best bet (and an active alert, if any, after it).
+// The list's first answer, where to go: today's and tomorrow's picks, each with its main reasons, tap
+// for the resort. Within the pass and ★ filters when they're on.
+function picksRow() {
+  const scope = passFiltered() ? 'filter' : state.sort === 'mine' && bestBets(0, 'favs').length ? 'favs' : 'all';
+  const cards = [0, 1].map((which) => bestBetCard(which, scope, 2)).filter(Boolean);
+  return cards.length ? `<div class="best-bets picks">${cards.join('')}</div>` : '';
+}
+// One line for the area's card: an active alert, if any.
 function headlineInsight() {
-  const best = bestBets(0)[0];
   const a = state.data.insights?.alerts?.[0];
-  // Plus the pick within the filters now on (or, unfiltered, among your favorites), when it differs.
-  const scope = passFiltered() ? 'filter' : 'favs';
-  const mine = bestBets(0, scope);
-  const alt = mine.length >= 2 && mine[0].r.id !== best?.r.id ? mine[0] : null;
-  const altName = scope === 'favs' ? 'of yours' : scopeName('filter').replace('★ ', '');
-  const pick = best ? `<span class="best-star">★</span>Best today: <b>${esc(best.r.name)}</b>${best.reasons[0] && !alt ? ` · ${esc(best.reasons[0])}` : ''}${alt ? ` · ${esc(altName)}: <b>${esc(alt.r.name)}</b>` : ''}` : '';
-  const alert = a ? `<span class="dot-alert"></span>${esc(a.event)}: ${esc(a.areas.split(';')[0].trim())}` : '';
-  return [pick, alert].filter(Boolean).join('</span><span class="row-sub overview-line">');
+  return a ? `<span class="dot-alert"></span>${esc(a.event)}: ${esc(a.areas.split(';')[0].trim())}` : '';
 }
 function overviewCard() {
   if (!state.data?.snowpack || !AREAS.some((a) => a.code === state.code)) return '';
@@ -1930,7 +1955,7 @@ function renderOverview() {
       ${tile(t.runs[1] ? `${t.runs[0]}` : '–', 'runs open', t.runs[1] ? `of ${t.runs[1]}` : '')}
       ${tile(pct != null ? `${pct}%` : '–', 'of normal snowpack', 'ski country')}
       ${tile(inches(t.fresh.v), 'most new snow', t.fresh.v >= 0.5 ? esc(t.fresh.r.name) : 'last 24 hrs')}
-      ${tile(inches(t.week.v), 'most next 7 days', esc(t.week.r.name))}
+      ${tile(inches(t.week.v), 'most, next 3 days', esc(t.week.r.name))}
     </div>
     ${todaySection()}
     <h3 class="section">Snowpack, ski country <span class="section-note">${list.length} mountain stations</span></h3>
@@ -2268,7 +2293,10 @@ function render() {
   if (!state.data) return;
   syncRibbon();
   if (west && !$('#west').hidden) west.setAreas(westValues());
-  $('#state-btn').textContent = `${state.data.stateName ?? 'Colorado'} ▾`;
+  const inWest = !$('#west').hidden;
+  $('#state-btn').textContent = inWest ? `‹ ${stateName()}` : `${stateName()} ▾`;
+  $('#state-btn').setAttribute('aria-expanded', String(inWest));
+  $('#state-btn').setAttribute('aria-label', inWest ? `Back to ${stateName()}` : `${stateName()}. Change area`);
   document.querySelectorAll('[data-metric]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.metric === state.metric)));
   syncFilters();
   $('#snow-btn').setAttribute('aria-pressed', String(state.layer !== 'none'));
@@ -2394,15 +2422,19 @@ function setSheet(name, animate = true) {
 }
 
 let drag = null;
+let draggedAt = 0; // (a drag that began on a button isn't a tap on it)
+grabEl.addEventListener('click', (e) => { if (Date.now() - draggedAt < 300) { e.stopPropagation(); e.preventDefault(); } }, true);
 grabEl.addEventListener('pointerdown', (e) => {
-  if (WIDE.matches || e.target.closest('input, label, button, a')) return;
-  drag = { y: e.clientY, t: performance.now(), start: sheetY, moved: false };
-  grabEl.setPointerCapture(e.pointerId);
+  if (WIDE.matches) return;
+  // (On a button: a tap is the button's, a drag still moves the sheet.)
+  const onButton = Boolean(e.target.closest('input, label, button, a'));
+  drag = { y: e.clientY, t: performance.now(), start: sheetY, moved: false, onButton };
+  if (!onButton) grabEl.setPointerCapture(e.pointerId);
 });
 grabEl.addEventListener('pointermove', (e) => {
   if (!drag) return;
   const dy = e.clientY - drag.y;
-  if (Math.abs(dy) > 6) drag.moved = true;
+  if (Math.abs(dy) > 6 && !drag.moved) { drag.moved = true; if (drag.onButton) grabEl.setPointerCapture(e.pointerId); }
   if (!drag.moved) return;
   const { h, visible } = sheetSizes();
   setSheetY(Math.min(h - visible.peek, Math.max(0, drag.start + dy)), false);
@@ -2413,7 +2445,8 @@ grabEl.addEventListener('pointerup', (e) => {
   drag = null;
   // Let go of the finger explicitly so the next tap goes wherever it lands.
   if (grabEl.hasPointerCapture?.(e.pointerId)) grabEl.releasePointerCapture(e.pointerId);
-  if (!d.moved) return setSheet(state.sheet === 'peek' ? 'half' : 'peek');
+  if (!d.moved) return d.onButton ? undefined : setSheet(state.sheet === 'peek' ? 'half' : 'peek');
+  if (d.onButton) draggedAt = Date.now();
   snapSheet((e.clientY - d.y) / (performance.now() - d.t)); // px per ms, + is down
 });
 // Let go of a sheet drag: settle on the nearest height (peek, half, full), or one step on in the
@@ -2913,7 +2946,6 @@ async function load() {
   }
   if (same && state.map && $('#west').hidden) renderHeadline();
   else { startMap(); render(); }
-  hintWest();
   // (Then any report posted since the build, straight from the source.)
   const shown = state.data;
   if (code === 'CO') liveCsc(shown).then((changed) => { if (changed && state.data === shown) { applyAhead(shown); render(); } });
@@ -3021,7 +3053,6 @@ function openWest() {
   applyLayer();
   west.setAreas(westValues());
   render();
-  write(STORE.westHint, true); // (found it: no hint needed)
   // The other areas' latest numbers (shown from the last saved copy meanwhile).
   for (const a of AREAS) {
     if (a.code === state.code || areaAsked.has(a.code)) continue;
@@ -3076,15 +3107,6 @@ function pickArea(code) {
     });
   }
 }
-// Once, on a first visit: where the other areas are.
-function hintWest() {
-  if (ALL_STATES || AREAS.length < 2 || read(STORE.westHint, false)) return;
-  write(STORE.westHint, true);
-  const others = AREAS.filter((a) => a.code !== state.code).map((a) => a.name);
-  const how = matchMedia('(pointer: fine)').matches ? 'Scroll down on the map (or pinch your trackpad)' : 'Pinch out on the map';
-  setTimeout(() => toast(`${how} for ${others.length > 1 ? `${others.slice(0, -1).join(', ')} and ${others.at(-1)}` : others[0]}`), 2500);
-}
-
 // ---------- states ----------
 
 async function loadStates() {
@@ -3164,7 +3186,7 @@ window.addEventListener('hashchange', followRoute);
 
 document.addEventListener('click', (e) => {
   const t = e.target;
-  if (t.closest('#state-btn')) return openPicker($('#picker').hidden);
+  if (t.closest('#state-btn')) return ALL_STATES ? openPicker($('#picker').hidden) : $('#west').hidden ? openWest() : closeWest();
   if (t.closest('#picker-close') || t.id === 'picker') return openPicker(false);
   // (Not [data-state]: the sheet itself uses that attribute for its height.)
   const pickState = t.closest('[data-pick-state]');
@@ -3217,7 +3239,7 @@ document.addEventListener('click', (e) => {
       state.order = ordered(true).map(({ r }) => r.id);
       write(STORE.order, state.order);
     }
-    if (sortBtn.dataset.sort === 'mine' && state.sort !== 'mine') toast('Press and hold a resort, then drag to move it');
+    if (sortBtn.dataset.sort === 'mine' && state.sort !== 'mine' && state.data.resorts.filter((r) => state.favs.has(r.id)).length > 1) toast('Press and hold a resort, then drag to move it');
     state.sort = sortBtn.dataset.sort;
     write(STORE.sort, state.sort);
     return renderList();
@@ -3396,7 +3418,7 @@ applyAhead(state.data); // (the saved copy too: its days and forward views as of
 startMap();
 render();
 load();
-$('#state-btn').hidden = !ALL_STATES; // (areas switch on the map itself: pinch out for the West)
+$('#state-btn').hidden = !ALL_STATES && AREAS.length < 2;
 function syncMarksBtn() {
   const b = $('#labels-btn');
   b.setAttribute('aria-pressed', String(state.marks === 'all'));

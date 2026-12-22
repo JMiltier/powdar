@@ -1336,3 +1336,17 @@ body.west-open #filter-btn { display: none; }
   font-size: 0.8rem; font-weight: 650; cursor: pointer;
 }
 .jumps button[aria-current="true"] { background: var(--accent-soft); color: var(--accent); }
+
+/* A pick's drawback, on the list's cards. */
+.best-bet .best-but { color: var(--text); }
+
+/* Beside the area button there's room for the chip's short form only, on any phone. */
+@media (max-width: 899px) { .stormy-more { display: none; } }
+/* A row's day bars give way before the list scrolls sideways (the side panel, wide numbers). */
+.rr-main .rr-days { flex: 0 1 176px; min-width: 0; }
+.rr-main .rd { min-width: 0; }
+@media (max-width: 350px) {
+  .legend { flex-wrap: nowrap; padding: 4px 8px; }
+  .legend .snow-style { padding-left: 7px; padding-right: 7px; font-size: 0.68rem; white-space: nowrap; }
+  .legend-keys { gap: 3px; }
+}
