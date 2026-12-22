@@ -1040,11 +1040,13 @@ function renderDetail(r) {
       </div>
       <button type="button" class="icon star" data-fav="${esc(r.id)}" aria-pressed="${fav}" aria-label="${fav ? 'Unpin' : 'Pin'} ${esc(r.name)}">${fav ? UI.starFilled : UI.star}</button>
     </div>`;
+  // Snow that fell after the resort's last report is in both totals ahead, but not in the day columns.
+  const fallen = f?.since >= 0.5 ? `incl. ${inches(Math.max(1, Math.round(f.since)))} fallen` : '';
   const top = `
     <div class="stats">
       ${stat(inches(new24), new24Label, esc(snowNowText(r)))}
-      ${stat(inches(f?.next24), esc(byMorning(f)), [rangeText(f?.next24Range), f?.since >= 0.5 ? `incl. ${inches(Math.max(1, Math.round(f.since)))} fallen since ${esc(clock(V.forwardStart(r, viewCtx())))} (est.)` : ''].filter(Boolean).join('<br>'))}
-      ${stat(inches(f?.next72), 'next 3 days', rangeText(f?.next72Range))}
+      ${stat(inches(f?.next24), esc(byMorning(f)), [rangeText(f?.next24Range), fallen && `${fallen} since ${esc(clock(V.forwardStart(r, viewCtx())))} (est.)`].filter(Boolean).join('<br>'))}
+      ${stat(inches(f?.next72), 'next 3 days', [rangeText(f?.next72Range), fallen].filter(Boolean).join('<br>'))}
     </div>
     ${surfaceLine(r)}
     ${bars}
