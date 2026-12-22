@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { blendForecast, buildReport, durationHours, nwsSnowHours, parseCsc, seasonOf, spread, statusFor, withMountainSize, CSC_FEED } from '../src/report.js';
+import { blendForecast, buildReport, durationHours, nwsSnowHours, parseCsc, seasonOf, spread, fullSpread, statusFor, withMountainSize, CSC_FEED } from '../src/report.js';
 import { MODELS, snowHours, snowRatio } from '../src/models.js';
 import { RESORTS } from '../src/resorts.js';
 
@@ -59,6 +59,9 @@ test('blendForecast returns null with no usable source', () => {
 
 test('spread takes the middle and drops the outliers from the range', () => {
   assert.deepEqual(spread([0, 2, 3, 4, 20]), { mid: 3, lo: 2, hi: 4 });
+  assert.deepEqual(fullSpread([0, 2, 3, 4, 20]), { mid: 3, lo: 0, hi: 8 }); // (the next 3 days: every source, a lone wild one held back)
+  assert.deepEqual(fullSpread([1, 2, 3, 4, 7]), { mid: 3, lo: 1, hi: 7 });
+  assert.equal(fullSpread([]), null);
   assert.deepEqual(spread([5]), { mid: 5, lo: 5, hi: 5 });
   assert.deepEqual(spread([1, 3]), { mid: 2, lo: 1, hi: 3 });
 });
@@ -94,9 +97,9 @@ test('blendForecast uses the median of sources and gives a range', () => {
   const src = (id, v) => ({ id, hours: [{ t, v }] });
   const f = blendForecast({ nws: null, sources: [src('a', 1), src('b', 2), src('c', 3), src('d', 4), src('e', 30)] }, NOW);
   assert.equal(f.next72, 3);
-  assert.deepEqual(f.next72Range, [2, 4]);
+  assert.deepEqual(f.next72Range, [1, 8]);
   assert.equal(f.days[0].snow, 3);
-  assert.equal(f.days[0].snowHi, 4);
+  assert.equal(f.days[0].snowHi, 8);
   assert.equal(f.sources.length, 5);
 });
 
@@ -422,4 +425,12 @@ test('a report posted overnight (before 4 AM) is the day before\'s, updated: it 
   // At 6 AM, the morning's report sets Dec 14.
   const morning = snowLog(log, '2026-12-15', { new24: 7, updated: '2026-12-15T13:00:00.000Z' }, {}, { now: Date.parse('2026-12-15T13:30:00Z') });
   assert.deepEqual(morning.map((e) => [e.date, e.snow]), [['2026-12-12', 9], ['2026-12-13', 5], ['2026-12-14', 7]]);
+});
+
+test('getJson: a server that never answers is given up on, not waited for', async () => {
+  const { getJson } = await import('../src/report.js');
+  const hang = (url, { signal }) => new Promise((_, no) => { const keep = setTimeout(() => {}, 5000); signal.addEventListener('abort', () => { clearTimeout(keep); no(signal.reason); }); });
+  const t = Date.now();
+  await assert.rejects(getJson(hang, 'https://example.com', { tries: 2, backoff: 1, timeout: 30 }));
+  assert.ok(Date.now() - t < 1000);
 });

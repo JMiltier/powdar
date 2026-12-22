@@ -47,7 +47,7 @@ const localHour = (ms) => Number(new Intl.DateTimeFormat('en-US', { timeZone: TZ
 // before `ms`: the estimates are reckoned to it too, so every number on the map covers the same hours.
 export const REPORT_HOUR = 7;
 // How forecasts are made: published ones made another way are remade, not reused (scripts/build.mjs).
-export const FORECAST_METHOD = 3; // 2: the cautious correction, NOAA's Blend unscaled, the scorecard's weights; 3: report days (+1d, +3d)
+export const FORECAST_METHOD = 4; // 4: the next 3 days' range is every source, lowest to highest; 2: the cautious correction, NOAA's Blend unscaled, the scorecard's weights; 3: report days (+1d, +3d)
 export function reportAnchor(ms) {
   let t = Math.floor(ms / 3_600_000) * 3_600_000;
   for (let i = 0; i < 26 && localHour(t) !== REPORT_HOUR; i++) t -= 3_600_000;
@@ -121,6 +121,17 @@ export function spread(values) {
   if (!n) return null;
   const mid = n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2;
   return { mid: round1(mid), lo: round1(s[Math.floor((n - 1) / 4)]), hi: round1(s[Math.ceil((3 * (n - 1)) / 4)]) };
+}
+// The range for the next three days: every source, lowest to highest. The middle half looked tidy but
+// was wrong too often: scored day by day, Nov 26 to Dec 20, 2026 (scripts/score.mjs), the reports
+// landed in it 63% of the time when snow was forecast, and in the full spread 79%. One wild model
+// still can't stretch it: the top stops at 1½ times the next highest and 2″ (which cost no coverage).
+export function fullSpread(values) {
+  const s = spread(values);
+  if (!s) return null;
+  const v = [...values].sort((a, b) => a - b);
+  const top = v.length > 2 ? Math.min(v.at(-1), 1.5 * v.at(-2) + 2) : v.at(-1);
+  return { ...s, lo: round1(v[0]), hi: round1(top) };
 }
 
 // Daily sky, wind and chance of precipitation from the NWS text forecast, by local date.
@@ -242,10 +253,10 @@ export function blendForecast({ sources, nws, periods, ens = null, weights = nul
     return { id, snow, water, next72, past24, spans, rdays, before, lastT, firstT, hasWater, coversPast: firstT <= nowMs - 23 * HOUR };
   });
 
-  const pick = (filter, value) => spread(per.filter(filter).map(value));
+  const pick = (filter, value, range = spread) => range(per.filter(filter).map(value));
   // (Days 1–3 lean toward the sources with the better record here, when there's one: weights[0–2].)
-  const picked = (filter, value, w) => {
-    const s = pick(filter, value);
+  const picked = (filter, value, w, range = spread) => {
+    const s = pick(filter, value, range);
     if (!s || !w) return s;
     const mid = weightedMiddle(per.filter(filter).map((p) => ({ v: value(p), w: w[p.id] })));
     return mid == null ? s : { ...s, mid };
@@ -257,12 +268,13 @@ export function blendForecast({ sources, nws, periods, ens = null, weights = nul
   const sky = nwsDaily(periods);
   const ensOn = (date) => ens?.days?.find((d) => d.date === date) ?? null;
   const days = dates.slice(0, FORECAST_DAYS).map((date, i) => {
-    let s = picked(reach(i), (p) => p.snow.get(date), weights?.[i]) ?? spread(per.map((p) => p.snow.get(date)));
+    const range = i < 3 ? fullSpread : spread;
+    let s = picked(reach(i), (p) => p.snow.get(date), weights?.[i], range) ?? range(per.map((p) => p.snow.get(date)));
     const e = i >= 3 ? ensOn(date) : null;
     if (e) s = { mid: round1((s.mid + e.mid) / 2), lo: round1(Math.min(s.lo, e.lo)), hi: round1(Math.max(s.hi, e.hi)) };
     return { date, snow: s.mid, snowLo: s.lo, snowHi: s.hi, ...temps.get(date), ...sky.get(date) };
   });
-  const n72 = picked((p) => p.lastT >= nowMs + 66 * HOUR, (p) => p.next72, weights?.[3] ?? null) ?? spread(per.map((p) => p.next72));
+  const n72 = picked((p) => p.lastT >= nowMs + 66 * HOUR, (p) => p.next72, weights?.[3] ?? null, fullSpread) ?? fullSpread(per.map((p) => p.next72));
   let n7 = pick(reach(FORECAST_DAYS - 1), (p) => sumDays(p, 0, FORECAST_DAYS - 1)) ?? spread(per.map((p) => sumDays(p, 0, FORECAST_DAYS - 1)));
   // With ensembles: the week is the days above added up (so it matches them), the range taking in both.
   if (ens?.next7 && days.slice(3).every((d) => ensOn(d.date))) {
@@ -282,7 +294,7 @@ export function blendForecast({ sources, nws, periods, ens = null, weights = nul
   // Each report day's snow: the middle of the sources' own totals for it (those covering the whole day),
   // leaning toward the ones with the better record here for today's and the next two (weights).
   const reportDays = reportStarts.map((from, k) => {
-    const s = picked((p) => p.firstT <= from + HOUR && p.lastT >= from + 23 * HOUR, (p) => p.rdays[k], k >= 1 && k <= 3 ? weights?.[k - 1] ?? null : null);
+    const s = picked((p) => p.firstT <= from + HOUR && p.lastT >= from + 23 * HOUR, (p) => p.rdays[k], k >= 1 && k <= 3 ? weights?.[k - 1] ?? null : null, fullSpread);
     return s ? { from, mid: s.mid, lo: s.lo, hi: s.hi } : { from, mid: null, lo: null, hi: null };
   });
   const past = anchors.map((a, k) => {
@@ -436,12 +448,15 @@ export function statusFor({ live, isOpen, open, close, when, opened, reopen, not
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Retries with a growing pause: network blips between GitHub's servers and the APIs are common.
-export async function getJson(fetchFn, url, { tries = 3, backoff = 2000 } = {}) {
+// Each try gets 25 seconds: without a limit, one server that took the call and never answered held the
+// whole update for up to 5 minutes a try (14-minute updates, mid-storm, Dec 21, 2026).
+export const TRY_MS = 25_000;
+export async function getJson(fetchFn, url, { tries = 3, backoff = 2000, timeout = TRY_MS } = {}) {
   let lastErr;
   for (let i = 0; i < tries; i++) {
     if (i) await sleep(backoff * i);
     try {
-      const res = await fetchFn(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/geo+json, application/json' } });
+      const res = await fetchFn(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/geo+json, application/json' }, signal: AbortSignal.timeout(timeout) });
       if (!res.ok) throw new Error(`${res.status} ${url}`);
       return await res.json();
     } catch (err) {
@@ -451,12 +466,12 @@ export async function getJson(fetchFn, url, { tries = 3, backoff = 2000 } = {}) 
   throw lastErr;
 }
 
-export async function getText(fetchFn, url, { tries = 3, backoff = 2000 } = {}) {
+export async function getText(fetchFn, url, { tries = 3, backoff = 2000, timeout = TRY_MS } = {}) {
   let lastErr;
   for (let i = 0; i < tries; i++) {
     if (i) await sleep(backoff * i);
     try {
-      const res = await fetchFn(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'text/html' } });
+      const res = await fetchFn(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'text/html' }, signal: AbortSignal.timeout(timeout) });
       if (!res.ok) throw new Error(`${res.status} ${url}`);
       return await res.text();
     } catch (err) {
@@ -1184,7 +1199,7 @@ export async function buildReport({ region: R = REGIONS.CO, fetch: fetchFn = fet
   await pool(camList, 6, async (cam) => {
     for (const method of ['HEAD', 'GET']) { // (some servers only answer a full request)
       try {
-        const res = await fetchFn(cam.image, { method, headers: { 'User-Agent': USER_AGENT } });
+        const res = await fetchFn(cam.image, { method, headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(10_000) });
         const lm = res.headers.get('last-modified');
         const served = Date.parse(res.headers.get('date') ?? '') || Date.now();
         res.body?.cancel?.();

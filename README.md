@@ -109,6 +109,17 @@ Before shipping a change that touches the numbers: `npm run build` with `LIVE_UR
 The maintainer's Mac keeps hourly copies of the published data for a week and daily ones for four
 months (`~/Library/Application Support/Powdar/archive`), for checking a change against what was shown.
 
+`node scripts/score.mjs` scores the forecasts against the resorts' own reports from that archive: each
+source and the blend, by lead time and area, and how often the report landed inside the range shown.
+
+## Speed and offline
+
+- Phones load `data/app/<area>.json`, the build's data without what only the build reads (`src/slim.js`).
+- `public/sw.js`, the service worker, keeps the app's files per version: it opens at once and works with
+  no signal. The page itself is checked with the server each time, so a deploy shows on the next open.
+- The deploy minifies the JS and CSS; if that step fails, the files go out as written.
+- `scripts/perf.mjs` and `scripts/soak.mjs` measure speed and memory on a phone-like browser.
+
 ## Trail maps
 
 Each resort page draws the resort's runs and lifts (`public/trails/<id>.json`) from OpenSkiMap's export

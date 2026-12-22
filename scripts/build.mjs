@@ -8,6 +8,7 @@ const buildNow = process.env.BUILD_NOW ? new Date(Number(process.env.BUILD_NOW))
 import { fetchSnowcast } from '../src/snowcast.js';
 import { buildReport, calibrateNearby, FORECAST_METHOD, REGIONS as STATE_REGIONS } from '../src/report.js';
 import { buildStateReport } from '../src/state-report.js';
+import { forPhones } from '../src/slim.js';
 import { auditArea, auditMarkdown } from '../src/audit.js';
 // Every area's data check (src/audit.js), gathered for public/audit.json and the update's summary.
 const findings = [];
@@ -161,6 +162,16 @@ for (const code of Object.keys(STATE_REGIONS).filter((c) => c !== 'CO')) await b
   const md = auditMarkdown(findings, at);
   console.log(md);
   if (process.env.GITHUB_STEP_SUMMARY) await writeFile(process.env.GITHUB_STEP_SUMMARY, `${md}\n`, { flag: 'a' });
+}
+
+// What phones download: each area without what only the builds read (the forecasts' scorecard, the
+// saved ensembles), a third less to fetch and read. The full copies (data/) stay for the next build,
+// the archive and the checks.
+await mkdir(new URL('../public/data/app/', import.meta.url), { recursive: true });
+for (const code of Object.keys(STATE_REGIONS)) {
+  const name = `${code.toLowerCase()}.json`;
+  const full = await readFile(new URL(`../public/data/${name}`, import.meta.url), 'utf8').then(JSON.parse).catch(() => null);
+  if (full) await writeFile(new URL(`../public/data/app/${name}`, import.meta.url), JSON.stringify(forPhones(full)));
 }
 
 // The snow forecast's chance areas (src/snowcast.js); the last published copy if WPC is unreachable.

@@ -1083,6 +1083,7 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
     // distances to their dots, added up, beaten by a margin with the dots traded), or when close
     // neighbors' labels sit in the opposite order to their dots.
     const inverted = (a, ca, b, cb) => {
+      if (!ca || !cb) return false; // (one has no spot at all: nothing to compare)
       const [ax, ay] = mid(a, ca);
       const [bx, by] = mid(b, cb);
       const own = Math.hypot(ax - a.p.x, ay - a.p.y) + Math.hypot(bx - b.p.x, by - b.p.y);

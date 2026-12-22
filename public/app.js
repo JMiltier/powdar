@@ -4,8 +4,9 @@ import * as V from './views.js?v=__V__';
 // A total that's the mountain's size from its trail map, not its own feed's (src/report.js withMountainSize): ~25.
 const tot = (x) => `${x.about ? '~' : ''}${x.total}`;
 
-// One data file per state (data/co.json, data/ut.json…), plus an index of states for the picker.
-const dataUrl = (code) => `data/${code.toLowerCase()}.json`;
+// One data file per area (data/app/co.json…: the build's data without what only the build reads,
+// src/slim.js), plus an index of states for the picker.
+const dataUrl = (code) => `data/app/${code.toLowerCase()}.json`;
 const STATES_URL = 'states.json';
 // Colorado only for now. Set to true (and build with US_STATES=1) to bring back the state picker and
 // every other state's map.
@@ -61,7 +62,7 @@ const METRICS = {
   // The resort's own report while it's current, otherwise the weather models' estimate (last24).
   new24: {
     kind: 'snow', get: (r) => last24(r).v, est: (r) => last24(r).est,
-    steps: [1, 3, 6, 12], top: 'Most new snow, last 24 hrs',
+    steps: [1, 3, 6, 12], top: 'Most, last 24 hrs',
   },
   // The last 3 days: the resort's own 72-hour figure where it gives one (Wolf Creek), otherwise its
   // last three reported days added up, the models' estimate filling any day it didn't report (est.).
@@ -69,17 +70,17 @@ const METRICS = {
   // models filling any day it didn't report (est.). (Measured, unlike a 14-day forecast: worth a view.)
   past7: {
     kind: 'snow', get: (r) => past7(r).v, est: (r) => past7(r).est,
-    steps: [2, 6, 12, 24], top: 'Most new snow, last 7 days',
+    steps: [2, 6, 12, 24], top: 'Most, last 7 days',
   },
   past72: {
     kind: 'snow', get: (r) => past72(r).v, est: (r) => past72(r).est,
-    steps: [1, 3, 6, 12], top: 'Most new snow, last 3 days',
+    steps: [1, 3, 6, 12], top: 'Most, last 3 days',
   },
   // What the next morning's report should say: from the resort's latest report to the next 7 AM (what's
   // fallen since, estimated, and what's forecast); +3d, that and the two report days after it
   // (public/views.js ahead). (The old +7d is gone: days 4–7 were too unsure to rank resorts by.)
-  next24: { kind: 'snow', get: (r) => r.forecast?.next24, range: (r) => r.forecast?.next24Range, steps: [1, 3, 6, 12], top: 'Most snow by morning' },
-  next72: { kind: 'snow', get: (r) => r.forecast?.next72, range: (r) => r.forecast?.next72Range, steps: [1, 3, 6, 12], top: 'Most snow, next 3 days' },
+  next24: { kind: 'snow', get: (r) => r.forecast?.next24, range: (r) => r.forecast?.next24Range, steps: [1, 3, 6, 12], top: 'Most by morning' },
+  next72: { kind: 'snow', get: (r) => r.forecast?.next72, range: (r) => r.forecast?.next72Range, steps: [1, 3, 6, 12], top: 'Most, next 3 days' },
 
   // Snowpack at the nearest SNOTEL station as a % of normal for the date.
   season: { kind: 'season', get: (r) => station(r)?.pct ?? null },
@@ -630,6 +631,16 @@ const legendHtml = (layer) => legendFor(layer);
 
 const buildStale = (data) => Date.now() - Date.parse(data?.generated ?? 0) > 3_600_000;
 
+// A quiet view with snow on the way: the headline names it, and a tap goes to +3d.
+function snowComing(data) {
+  if (state.metric === 'next72') return null;
+  const next = METRICS.next72.get;
+  const best = data.resorts.reduce((a, r) => ((next(r) ?? 0) > (a ? next(a) : 0) ? r : a), null);
+  if (!best || next(best) < 1) return null;
+  const when = state.metric === 'next24' ? 'Quiet until morning' : 'No new snow';
+  return `${when} · <button type="button" class="coming" data-goto-metric="next72" aria-label="Next 3 days: ${esc(best.name)} ${esc(inches(next(best)))}. Show the 3-day forecast">+3d: <strong>${esc(best.name)} ${inches(next(best))}</strong></button>`;
+}
+
 function renderHeadline() {
   const data = state.data;
   // (The area's stormy-pattern chip, beside the name in the sheet's header: always in view, never cut
@@ -655,12 +666,12 @@ function renderHeadline() {
         : 'Too early in the season to compare snowpack with normal';
     } else {
       const quiet = { new24: 'No new snow in the last 24 hrs', next24: 'No real snow by morning', next72: 'No real snow in the next 3 days', past72: 'No new snow in the last 3 days', past7: 'No new snow in the last 7 days' };
-      text = v >= 1 ? `${m.top}: <strong>${esc(best.name)} ${inches(v)}</strong>` : quiet[state.metric];
+      text = v >= 1 ? `${m.top}: <strong>${esc(best.name)} ${inches(v)}</strong>` : snowComing(data) ?? quiet[state.metric];
     }
   }
   // When the data is from rides along at the end (tap it to refresh, as the old "Updated" line did).
   // (Over an hour old, it says so in amber: the updates have stalled, so the forecasts are behind.)
-  $('#headline').innerHTML = `${text} <button type="button" class="when${buildStale(data) ? ' stale' : ''}" data-refresh title="Refresh now" aria-label="Updated ${esc(timeAgo(data.generated))}. Refresh now">· <span class="when-text">${esc(timeAgo(data.generated))}</span><svg class="refresh-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+  $('#headline').innerHTML = `<span class="hl-text">${text}</span> <button type="button" class="when${buildStale(data) ? ' stale' : ''}" data-refresh title="Refresh now" aria-label="Updated ${esc(timeAgo(data.generated))}. Refresh now">· <span class="when-text">${esc(timeAgo(data.generated))}</span><svg class="refresh-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
 }
 
 // "Open · 3 of 24 lifts · 2% of runs", "Opens Fri, Nov 20", …
@@ -1039,7 +1050,7 @@ function renderDetail(r) {
     ${bars}
     ${pastStrip(r)}
   `;
-  if (f) notes.push(`Snow forecast: the middle of ${sources.length > 1 ? `${sources.length} forecasts (${esc(sources.join(', '))})` : 'the National Weather Service forecast'}${sources.length > 1 ? `, via ${sourceLink('https://www.weather.gov', 'NWS')} and ${sourceLink('https://open-meteo.com', 'Open-Meteo')}` : ''}. Small numbers are the likely range.${state.data.sources.modelsReused ? ` Model forecast from ${esc(timeAgo(state.data.sources.modelsAt))}.` : ''}`);
+  if (f) notes.push(`Snow forecast: the middle of ${sources.length > 1 ? `${sources.length} forecasts (${esc(sources.join(', '))})` : 'the National Weather Service forecast'}${sources.length > 1 ? `, via ${sourceLink('https://www.weather.gov', 'NWS')} and ${sourceLink('https://open-meteo.com', 'Open-Meteo')}` : ''}. The small range runs from the lowest forecast to the highest (one far above the rest is capped); the resorts’ own reports have landed inside it about 8 times in 10.${state.data.sources.modelsReused ? ` Model forecast from ${esc(timeAgo(state.data.sources.modelsAt))}.` : ''}`);
   const nameOf = (id) => state.data.resorts.find((x) => x.id === id)?.name ?? id;
   const nameList = (ids) => ids.map(nameOf).join(ids.length > 2 ? ', ' : ' and ').replace(/, ([^,]*)$/, ', and $1');
   if (f?.nearby?.from?.length) notes.push(`Estimates of past days here (marked est.) are scaled by how far off the weather models were at ${esc(nameList(f.nearby.from))} those same days, from their own snow reports (nearby resorts share storms, and the models’ misses; the nearer, the more they count).`);
@@ -1066,13 +1077,14 @@ function renderDetail(r) {
   // clock ticking over): kept as it is, zoom and picked run included, instead of drawn again.
   const kept = $(`.trail-map[data-trail="${r.id}"]`);
   const keptParts = kept && kept.dataset.sig === trailSig(r) ? ['.trail-pick', '.trail-key'].map((sel) => kept.parentElement.querySelector(sel)) : null;
-  $('#detail').innerHTML = `${top}
+  $('#detail').innerHTML = `<nav class="jumps" aria-label="Sections"></nav>${top}
     ${cams}
     ${liftSection}
     ${report}
     ${season}
     ${temps}
     ${notes.length ? `<h3 class="section">About the data</h3><ul class="notes">${notes.map((n) => `<li>${n}</li>`).join('')}</ul>` : ''}`;
+  fillJumps();
   if (r.cams?.cams?.length) refreshCamAges(r);
   const fresh = $(`.trail-map[data-trail="${r.id}"]`);
   if (!keptParts) dropTrailMap();
@@ -1082,6 +1094,51 @@ function renderDetail(r) {
     ['.trail-pick', '.trail-key'].forEach((sel, k) => { const now = kept.parentElement.querySelector(sel); if (now && keptParts[k]) now.replaceWith(keptParts[k]); });
   } else trailMap(r);
 }
+// The resort page's sections as a row of chips that stays at the top: tap one to go there; the one
+// being read is lit.
+const JUMP_NAMES = { 'Last 7 days': 'Past week', 'Open terrain': 'Terrain', 'Snow report': 'Report', Temperature: 'Temps', 'About the data': 'Sources' };
+let jumpHeads = [];
+function fillJumps() {
+  const nav = $('#detail .jumps');
+  // (The first is the top of the page, the forecast.)
+  jumpHeads = [nav, ...document.querySelectorAll('#detail h3.section')];
+  nav.innerHTML = jumpHeads.map((h, k) => {
+    const name = k ? h.firstChild.textContent.trim() : 'Forecast';
+    return `<button type="button" data-jump="${k}">${esc(JUMP_NAMES[name] ?? name)}</button>`;
+  }).join('');
+  litJump = -1;
+  lightJump();
+}
+let litJump = -1;
+function lightJump() {
+  const nav = $('#detail .jumps');
+  if (!nav || $('#detail').hidden) return;
+  const body = $('#sheet-body');
+  const line = body.getBoundingClientRect().top + nav.offsetHeight + 24;
+  let k = 0;
+  for (let i = 1; i < jumpHeads.length; i++) if (jumpHeads[i].getBoundingClientRect().top <= line) k = i;
+  if (body.scrollTop > 0 && body.scrollTop + body.clientHeight >= body.scrollHeight - 2) k = jumpHeads.length - 1; // (the end: a short last section)
+  if (k === litJump) return;
+  litJump = k;
+  nav.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-current', String(i === k)));
+  const on = nav.children[k];
+  nav.scrollTo({ left: on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2 });
+}
+function jumpTo(k) {
+  const body = $('#sheet-body');
+  const nav = $('#detail .jumps');
+  const top = k ? body.scrollTop + jumpHeads[k].getBoundingClientRect().top - body.getBoundingClientRect().top - nav.offsetHeight - 8 : 0;
+  body.scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+{
+  let queued = false;
+  $('#sheet-body').addEventListener('scroll', () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; lightJump(); });
+  }, { passive: true });
+}
+
 // What a resort's trail map is drawn from: when it's the same, the map drawn already stands.
 const trailSig = (r) => JSON.stringify([r.id, isDarkTheme(), r.lifts?.runList?.map((x) => x.name), r.lifts?.lifts?.map((l) => [l.name, l.status]), r.lifts?.ranNames, r.lifts?.levels]);
 
@@ -1290,7 +1347,7 @@ async function trailMap(r) {
   const LEVEL_NAMES = { green: 'Easiest', blue: 'Intermediate', black: 'Advanced', double: 'Expert', park: 'Terrain park' };
   const chosen = Lf.layerGroup().addTo(map);
   const hint = () => {
-    if (pick) pick.innerHTML = `<span class="muted">${touch ? 'Two fingers to zoom and move · tap a run or lift for its name' : 'Zoom with + and −, then drag to move · click a run or lift for its name'}</span>`;
+    if (pick) pick.innerHTML = `<span class="muted">${touch ? 'Tap a run or lift for its name · two fingers to zoom' : 'Click a run or lift for its name · + and − to zoom'}</span>`;
   };
   function details(it) {
     const words = [];
@@ -2812,15 +2869,24 @@ function logReport(r, today) {
 async function load() {
   document.body.classList.add('refreshing');
   const code = state.code;
+  let same = false;
   try {
-    const res = await fetch(`${dataUrl(code)}?t=${Date.now()}`, { cache: 'no-store' });
-    if (!res.ok) throw new Error(res.status);
-    const data = await res.json();
+    // (On opening, index.html has already asked for it, while this file was still loading.)
+    const early = window.earlyData?.code === code ? window.earlyData.data : null;
+    window.earlyData = null;
+    const data = await early ?? await (async () => {
+      const res = await fetch(`${dataUrl(code)}?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(res.status);
+      return res.json();
+    })();
     if (code !== state.code) return; // switched states while this was loading
-    write(`${STORE.data}:${code}`, data); // (as built: what's shown is worked out from it on load)
-    state.data = data;
-    applyAhead(state.data);
     state.loadedAt = Date.now();
+    // (The same build as the copy already showing: nothing to work out or draw again.)
+    if (data.generated !== state.data?.generated) {
+      write(`${STORE.data}:${code}`, data); // (as built: what's shown is worked out from it on load)
+      state.data = data;
+      applyAhead(state.data);
+    } else same = true;
     // (How old the data is already shows as "Updated … ago" under the headline.)
     showNotice(code === 'CO' && !state.data.sources.coloradoSki ? 'Live open status is unavailable right now. Showing forecasts only.' : null);
   } catch {
@@ -2834,8 +2900,8 @@ async function load() {
       showNotice("Couldn't load snow data. Check your connection, then tap the refresh arrow to retry.");
     }
   }
-  startMap();
-  render();
+  if (same && state.map && $('#west').hidden) renderHeadline();
+  else { startMap(); render(); }
   hintWest();
   // (Then any report posted since the build, straight from the source.)
   const shown = state.data;
@@ -2915,9 +2981,9 @@ function renderWestSheet() {
   } else {
     const top = all.find((x) => x.best);
     const v = top?.best.v;
-    text = top && (m.kind === 'base' ? v : v >= 1) ? `${m.top}: <strong>${esc(top.best.r.name)}, ${esc(top.area.name)} ${top.text}</strong>` : `${m.top.replace(/^Most /, 'No ')}: none anywhere yet`;
+    text = top && (m.kind === 'base' ? v : v >= 1) ? `${m.top}: <strong>${esc(top.best.r.name)}, ${esc(top.area.name)} ${top.text}</strong>` : `No snow: ${m.top.replace(/^Most,? /, '')}`;
   }
-  $('#headline').innerHTML = text;
+  $('#headline').innerHTML = `<span class="hl-text">${text}</span>`;
   $('#list').innerHTML = `<p class="west-head">Ski areas <span class="muted">· tap one to go there</span></p>${all.map((x) => `
     <button type="button" class="row area-row${x.area.code === state.code ? ' is-current' : ''}" data-area-pick="${x.area.code}">
       <span class="area-main"><span class="row-name">${esc(x.area.name)}</span>
@@ -3092,9 +3158,11 @@ document.addEventListener('click', (e) => {
   // (Not [data-state]: the sheet itself uses that attribute for its height.)
   const pickState = t.closest('[data-pick-state]');
   if (pickState) return setState(pickState.dataset.pickState);
-  const metric = t.closest('[data-metric]');
+  const jump = t.closest('[data-jump]');
+  if (jump) return jumpTo(Number(jump.dataset.jump));
+  const metric = t.closest('[data-metric], [data-goto-metric]');
   if (metric) {
-    state.metric = metric.dataset.metric;
+    state.metric = metric.dataset.metric ?? metric.dataset.gotoMetric;
     write(STORE.metric, state.metric);
     return render();
   }
@@ -3326,3 +3394,8 @@ function syncMarksBtn() {
 }
 syncMarksBtn();
 if (ALL_STATES) loadStates().then(() => { if (state.firstVisit) openPicker(true); });
+// The service worker (sw.js): the app opens at once and works offline. Only on the published site,
+// where the deploy has stamped the version.
+if ('serviceWorker' in navigator && /^[0-9a-f]{8}$/.test('__V__')) {
+  addEventListener('load', () => setTimeout(() => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}), 2000));
+}

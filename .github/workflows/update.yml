@@ -51,7 +51,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       # Stamp file URLs with this commit so phones and installed apps load fresh code after each change.
-      - run: sed -i "s/__V__/${GITHUB_SHA::8}/g" public/index.html public/app.js
+      - run: sed -i "s/__V__/${GITHUB_SHA::8}/g" public/index.html public/app.js public/sw.js
+      # Smaller files for phones. Only ever a bonus: if it fails, the files go out as written.
+      - name: Minify
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          npx --yes esbuild@0.25.12 public/app.js public/map.js public/views.js public/icons.js public/style.css public/sw.js --minify --outdir=/tmp/min
+          cp /tmp/min/* public/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public

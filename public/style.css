@@ -1251,7 +1251,7 @@ body.west-open #filter-btn { display: none; }
 
 /* The trail map: a resort's runs and lifts, open ones bold (app.js trailMap). A swipe over it scrolls
    the page until it's pinched in; then it pans. */
-.trail-map { height: 260px; margin: 2px 0 6px; border-radius: 14px; overflow: hidden; background: var(--line); touch-action: pan-y; }
+.trail-map { isolation: isolate; height: 260px; margin: 2px 0 6px; border-radius: 14px; overflow: hidden; background: var(--line); touch-action: pan-y; }
 @media (pointer: fine) { .trail-map.zoomed { touch-action: none; } }
 .trail-map .leaflet-tile-pane { opacity: 0.75; }
 .trail-key { margin: 0 2px 12px; font-size: 0.75rem; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
@@ -1304,3 +1304,32 @@ body.west-open #filter-btn { display: none; }
 .meter-note { margin: 0 2px 4px 18px; font-size: 0.8rem; color: var(--muted); }
 .meter-more .lifts { margin-left: 18px; }
 .trail-map .leaflet-control-zoom a { background: var(--card); color: var(--text); border-color: var(--line); }
+
+/* (The wide screens' side panel is a phone's width: the chip's short form there too.) */
+@media (min-width: 900px) { .stormy-more { display: none; } }
+
+/* The headline's text gives way before its time does (and on the smallest phones the time is just the
+   refresh arrow, unless the data is old). */
+.headline { display: flex; align-items: baseline; gap: 5px; }
+.hl-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.headline .when { flex: none; }
+@media (max-width: 359px) { .headline .when:not(.stale) .when-text { display: none; } }
+
+/* The headline's snow on the way (app.js snowComing): tap for +3d. */
+.headline .coming { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.headline .coming strong { color: var(--accent); }
+
+/* A resort page's sections: chips that stay at the top while it scrolls (app.js fillJumps). */
+.detail:has(.jumps) { padding-top: 0; }
+.jumps {
+  position: sticky; top: 0; z-index: 5; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+  margin: 0 -12px 6px; padding: 8px 12px; background: var(--card);
+  touch-action: pan-x pan-y; overscroll-behavior-x: contain;
+}
+.jumps::-webkit-scrollbar { display: none; }
+.jumps:empty { display: none; }
+.jumps button {
+  flex: none; border: 0; border-radius: 999px; padding: 7px 12px; background: var(--bg); color: var(--muted);
+  font-size: 0.8rem; font-weight: 650; cursor: pointer;
+}
+.jumps button[aria-current="true"] { background: var(--accent-soft); color: var(--accent); }

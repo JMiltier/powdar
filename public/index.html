@@ -18,6 +18,21 @@
       document.querySelector('meta[name=theme-color]').content = dark ? '#161e29' : '#ffffff';
     })();
   </script>
+  <!-- The area's data asked for at once, not after the app's code is in (app.js load() picks it up).
+       A failure comes back as null, and the app asks again itself. -->
+  <script>
+    (function () {
+      var ok = /^(co|ut|tahoe|mammoth|socal)$/;
+      var code = location.hash.slice(1).toLowerCase().split('/')[0];
+      if (!ok.test(code)) { try { code = String(JSON.parse(localStorage.getItem('cs:state'))).toLowerCase(); } catch (e) {} }
+      if (!ok.test(code)) code = 'co';
+      window.earlyData = {
+        code: code.toUpperCase(),
+        data: fetch('data/app/' + code + '.json?t=' + Date.now(), { cache: 'no-store' })
+          .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+      };
+    })();
+  </script>
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="manifest" href="manifest.webmanifest">
