@@ -117,7 +117,7 @@ source and the blend, by lead time and area, and how often the report landed ins
 - Phones load `data/app/<area>.json`, the build's data without what only the build reads (`src/slim.js`).
 - `public/sw.js`, the service worker, keeps the app's files per version: it opens at once and works with
   no signal. The page itself is checked with the server each time, so a deploy shows on the next open.
-- The deploy minifies the JS and CSS; if that step fails, the files go out as written.
+- The deploy puts the code in one file and the styles inside the page (`scripts/bundle.mjs`): GitHub Pages ignores `?v=`, so separate files let a phone mix two deploys. `app.js` also checks that the page matches it, and reopens the page once if not. If the bundling fails, the files go out as written.
 - `scripts/perf.mjs` and `scripts/soak.mjs` measure speed and memory on a phone-like browser.
 
 ## Trail maps

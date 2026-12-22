@@ -1,6 +1,21 @@
 import { createSnowMap, CREDITS, satTile, SNOW_RAMP, SNOW_COLOR, CAST_AMOUNTS } from './map.js?v=__V__';
 import { weatherIcon, UI } from './icons.js?v=__V__';
 import * as V from './views.js?v=__V__';
+// The page and this code can come from two deploys (GitHub serves the newest file whatever ?v= asks for,
+// and phones keep the page for 10 minutes): then both are fetched afresh and the page reopened, once,
+// before anything is drawn.
+if (/^[0-9a-f]{8}$/.test('__V__') && document.documentElement.dataset.v !== '__V__') {
+  let tried = true;
+  try { tried = sessionStorage.getItem('cs:matched') === '__V__'; sessionStorage.setItem('cs:matched', '__V__'); } catch { /* no storage: leave it */ }
+  if (!tried) {
+    const signal = AbortSignal.timeout(5000);
+    const fresh = await Promise.all(['./', import.meta.url].map((u) => fetch(u, { cache: 'reload', signal }).then((r) => r.ok && r.arrayBuffer()))).catch(() => [false]);
+    if (fresh.every(Boolean)) {
+      location.reload();
+      await new Promise(() => {});
+    }
+  }
+}
 // A total that's the mountain's size from its trail map, not its own feed's (src/report.js withMountainSize): ~25.
 const tot = (x) => `${x.about ? '~' : ''}${x.total}`;
 
@@ -759,7 +774,7 @@ function applyAhead(d) {
   }
 }
 
-// Snow on the way down now and since the resort's report, from the forecasts' hour-by-hour estimate
+// Snow on the way down now, from the forecasts' hour-by-hour estimate
 // (the build's, read at this moment, so it holds between updates): a resort's report comes once a
 // morning, and a storm keeps going after it.
 const HOUR_MS = 3_600_000;
@@ -776,20 +791,15 @@ function modelSnowBetween(r, a, b) {
 }
 // Snowing now: the hour just gone and the one coming bring 0.2″ or more between them.
 const snowingNow = (r) => (modelSnowBetween(r, Date.now() - HOUR_MS, Date.now() + HOUR_MS) ?? 0) >= 0.2;
-// More since this morning's report (the resort's, or 7 AM where it has none current): half an inch or
-// more by the forecasts, once it's an hour on.
-function sinceReport(r) {
-  const t = V.forwardStart(r, viewCtx()); // (where −1d ends and +3d begins)
-  if (Date.now() - t < HOUR_MS) return null;
-  const s = modelSnowBetween(r, t, Date.now());
-  return s != null && s >= 0.5 ? { v: s, at: t } : null;
-}
-// The two together, under the resort page's 24-hour number ("snowing now · +2″ since 6:54 AM"), or ''.
-function snowNowText(r) {
-  const more = sinceReport(r);
-  const now = snowingNow(r);
-  const at = more ? clock(more.at) : '';
-  return [now ? 'snowing now' : '', more ? `+${inches(Math.max(1, Math.round(more.v)))} since ${at}` : ''].filter(Boolean).join(' · ');
+// One line under a resort page's three big numbers. (Snow since the last report is in both totals ahead,
+// but not in the day columns, which start at midnight: said here so the two add up.)
+function fallenLine(r) {
+  const since = r.forecast?.since;
+  const text = since >= 0.5
+    ? `both forecasts include ${inches(Math.max(1, Math.round(since)))} since ${clock(V.forwardStart(r, viewCtx()))}`
+    : '';
+  const now = snowingNow(r) ? 'Snowing now' : '';
+  return now || text ? `<p class="fallen">${now ? `<b>${now}</b>${text && ` · ${esc(text)}`}` : esc(text.replace(/^b/, 'B'))}</p>` : '';
 }
 
 // A resort page's "Last 7 days": a bar per day with its total, the resort's own numbers solid and the
@@ -1040,14 +1050,13 @@ function renderDetail(r) {
       </div>
       <button type="button" class="icon star" data-fav="${esc(r.id)}" aria-pressed="${fav}" aria-label="${fav ? 'Unpin' : 'Pin'} ${esc(r.name)}">${fav ? UI.starFilled : UI.star}</button>
     </div>`;
-  // Snow that fell after the resort's last report is in both totals ahead, but not in the day columns.
-  const fallen = f?.since >= 0.5 ? `incl. ${inches(Math.max(1, Math.round(f.since)))} fallen` : '';
   const top = `
     <div class="stats">
-      ${stat(inches(new24), new24Label, esc(snowNowText(r)))}
-      ${stat(inches(f?.next24), esc(byMorning(f)), [rangeText(f?.next24Range), fallen && `${fallen} since ${esc(clock(V.forwardStart(r, viewCtx())))} (est.)`].filter(Boolean).join('<br>'))}
-      ${stat(inches(f?.next72), 'next 3 days', [rangeText(f?.next72Range), fallen].filter(Boolean).join('<br>'))}
+      ${stat(inches(new24), new24Label, '')}
+      ${stat(inches(f?.next24), esc(byMorning(f)), rangeText(f?.next24Range))}
+      ${stat(inches(f?.next72), 'next 3 days', rangeText(f?.next72Range))}
     </div>
+    ${fallenLine(r)}
     ${surfaceLine(r)}
     ${bars}
     ${pastStrip(r)}
@@ -2008,7 +2017,7 @@ function tempChart(seasonF, aheadF, daysF) {
   const projShown = proj.filter(inView);
   const W = 320;
   const H = close ? 150 : 160;
-  const pad = { l: 24, r: 6, t: 16, b: 18 };
+  const pad = { l: 28, r: 6, t: 16, b: 18 };
   const step = close ? (state.unit === 'C' ? 5 : 10) : state.unit === 'C' ? 10 : 20;
   const all = [...days.slice(d0, d1 + 1).filter(Boolean).flatMap((p) => [p[0], p[4]]), ...shown.map((p) => p[1]), ...projShown.map((p) => p[1])];
   const lo = Math.floor((Math.min(...all) - 2) / step) * step;
@@ -2038,12 +2047,12 @@ function tempChart(seasonF, aheadF, daysF) {
   const fx = x(Math.max(d0, todayDay));
   const future = close && projShown.length > 1 ? `<rect class="future" x="${fx.toFixed(1)}" y="${pad.t}" width="${(W - pad.r - fx).toFixed(1)}" height="${H - pad.t - pad.b}"/>
       <text class="t-axis future-label" x="${((fx + W - pad.r) / 2).toFixed(1)}" y="${pad.t - 4}" text-anchor="middle">next 7 days</text>` : '';
-  // The freezing label at whichever end of the chart the line is farther from freezing.
-  const farLeft = shown.length && Math.abs((shown[0]?.[1] ?? freezing) - freezing) > Math.abs(((projShown.at(-1) ?? last)?.[1] ?? freezing) - freezing);
+  // The freezing label at whichever end of the chart the line is farther from freezing (the season's
+  // right end is June: always clear).
+  const farLeft = close && shown.length && Math.abs((shown[0]?.[1] ?? freezing) - freezing) > Math.abs(((projShown.at(-1) ?? last)?.[1] ?? freezing) - freezing);
   return `
     <svg class="chart temp-chart${close ? ' close' : ''}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily temperature ${close ? 'the last four weeks and the coming week' : 'this season'} compared with normal">
-      ${grid.map((t) => `<line class="grid" x1="${pad.l}" x2="${W - pad.r}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text class="t-axis" x="${pad.l - 4}" y="${(y(t) + 3).toFixed(1)}" text-anchor="end">${t}°</text>`).join('')}
-      <text class="t-axis t-unit" x="${pad.l - 4}" y="${pad.t - 5}" text-anchor="end">${unitLabel()}</text>
+      ${grid.map((t) => `<line class="grid" x1="${pad.l}" x2="${W - pad.r}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text class="t-axis" x="${pad.l - 4}" y="${(y(t) + 3).toFixed(1)}" text-anchor="end">${t}${t === grid.at(-1) ? unitLabel() : '°'}</text>`).join('')}
       ${future}
       ${freezeLine(y, pad, W, lo, hi, freezing, farLeft)}
       ${band(0, 4, 't-band-wide')}${band(1, 3, 't-band-mid')}
@@ -2052,14 +2061,14 @@ function tempChart(seasonF, aheadF, daysF) {
       ${projShown.length > 1 ? `<path class="halo" d="${path(projShown)}"/><path class="proj" d="${path(projShown)}"/><circle class="proj-dot" cx="${x(projShown.at(-1)[0]).toFixed(1)}" cy="${y(projShown.at(-1)[1]).toFixed(1)}" r="2.5"/>` : ''}
       <path class="halo" d="${path(shown)}"/><path class="now" d="${path(shown)}"/>
       ${last ? `<circle class="now-dot" cx="${x(last[0])}" cy="${y(last[1])}" r="3"/>
-        <text class="now-label" text-anchor="${flip ? 'end' : 'start'}" x="${(x(last[0]) + (flip ? -7 : 7)).toFixed(1)}" y="${(y(last[1]) + (below ? 14 : -7)).toFixed(1)}">${lastWord} ${Math.round(last[1])}${unitLabel()}</text>` : ''}
+        <text class="now-label" text-anchor="${flip ? 'end' : 'start'}" x="${(x(last[0]) + (flip ? -7 : 7)).toFixed(1)}" y="${(y(last[1]) + (below ? 14 : -7)).toFixed(1)}">${Math.round(last[1])}${unitLabel()}<tspan class="now-when" dx="4">${lastWord}</tspan></text>` : ''}
       ${ticks}
     </svg>`;
 }
 const tempViewPick = () => `<span class="temp-view" role="group" aria-label="Temperature chart range">
   <button type="button" data-temp-view="season" aria-pressed="${state.tempView !== 'close'}">Season</button><button type="button" data-temp-view="close" aria-pressed="${state.tempView === 'close'}">4 weeks</button></span>`;
 // The freezing line, faintly, when it's in range.
-const freezeLine = (y, pad, W, lo, hi, t, left = false) => (t > lo && t < hi ? `<line class="freeze" x1="${pad.l}" x2="${W - pad.r}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text class="t-axis freeze-label" x="${left ? pad.l + 2 : W - pad.r - 2}" y="${(y(t) - 3).toFixed(1)}" text-anchor="${left ? 'start' : 'end'}">${Math.round(t)}°${state.unit} freezing</text>` : '');
+const freezeLine = (y, pad, W, lo, hi, t, left = false) => (t > lo && t < hi ? `<line class="freeze" x1="${pad.l}" x2="${W - pad.r}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text class="t-axis freeze-label" x="${left ? pad.l + 2 : W - pad.r - 2}" y="${(y(t) - 3).toFixed(1)}" text-anchor="${left ? 'start' : 'end'}">freezing</text>` : '');
 
 // Past seasons, one small file per snow station, loaded the first time someone picks one.
 const seasonHistory = new Map();

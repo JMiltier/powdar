@@ -1,6 +1,6 @@
 // The service worker: the app opens at once and works without a signal (a chairlift, a canyon).
 //   · The page: from the network, so an update always shows; the saved one if that takes too long.
-//   · The app's own files: saved together, per version, so they always match each other.
+//   · The app's own files: saved together, per version, and checked, so they always match each other.
 //   · Season history, normals, borders: the saved copy at once, refreshed behind it.
 //   · Snow data (data/…) isn't touched: the app keeps its own last copy and says how old it is.
 // The deploy stamps the version (.github/workflows/update.yml); a new one replaces the old files.
@@ -19,9 +19,16 @@ self.addEventListener('install', (e) => e.waitUntil((async () => {
   // (The page and this file can come from two deploys, moments apart: saved only when they match.
   // Otherwise this install fails and the browser tries again next time.)
   const page = await fetch('./', { cache: 'reload' });
-  if (!page.ok || !(await page.clone().text()).includes(`app.js?v=${V}`)) throw new Error('page is from another version');
+  const html = page.ok ? await page.clone().text() : '';
+  if (!html.includes(`app.js?v=${V}`)) throw new Error('page is from another version');
+  // (Only what this page uses: the deploy puts the styles in the page and the code in one file.)
+  const files = FILES.filter((f) => !/^(map|views|icons|style)\./.test(f) || html.includes(f));
+  // (Fetched afresh: the browser's own copy under this address can be an older file.)
+  const got = await Promise.all(files.map(async (f) => [f, await fetch(f, { cache: 'reload' })]));
+  if (got.some(([, res]) => !res.ok)) throw new Error('a file is missing');
+  if (!(await got[0][1].clone().text()).includes(V)) throw new Error('code is from another version');
   const cache = await caches.open(SHELL);
-  await cache.addAll(FILES);
+  for (const [f, res] of got) await cache.put(f, res);
   await cache.put('./', page);
   await self.skipWaiting();
 })()));
