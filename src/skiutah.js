@@ -1,6 +1,6 @@
 // Ski Utah's snow report (www.skiutah.com/snowreport; its robots.txt allows it): Utah's counterpart to
 // Colorado Ski Country's feed. One list of every member resort with, before it opens, its opening
-// date ("Opening Nov 20", "Opening Day TBA", "Closed For 2026-27 Season") and, once open, its 24-hour
+// date ("Opening Nov 20", "Opening Day TBA", "Closed For 2026-27 Season", "Paused For…") and, once open, its 24-hour
 // snow and base. Each resort's own page there is www.skiutah.com/members/<slug>/snowreport.
 export const SKI_UTAH = 'https://www.skiutah.com/snowreport';
 const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
@@ -19,7 +19,7 @@ export function parseSkiUtah(html, season) {
     const all = cols.join(' ');
     const e = { open: false };
     const opening = /Opening (\w{3})\w* (\d{1,2})/i.exec(all);
-    if (/closed for/i.test(all)) e.closedSeason = true;
+    if (/(closed|paused) for/i.test(all)) e.closedSeason = true; // ("Paused For 2026-27 Season": Eagle Point, after its wildfire)
     else if (/TBA/i.test(all)) e.tba = true;
     else if (opening && MONTHS[opening[1].toLowerCase()]) {
       const m = MONTHS[opening[1].toLowerCase()];
