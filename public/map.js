@@ -113,8 +113,10 @@ const classOf = (r, g, b) => {
 // blue-grey for light, then teal, green, yellow, red, magenta for heavier. Repainted for snow: a soft
 // white-cyan glow for light snow, brighter blue, then violet for heavy.
 const RADAR_WMS = 'https://mapservices.weather.noaa.gov/eventdriven/services/radar/radar_base_reflectivity/MapServer/WMSServer';
-// The same radar with its past frames (about the last 2 hours), for the loop.
-const RADAR_TIME = 'https://mapservices.weather.noaa.gov/eventdriven/rest/services/radar/radar_base_reflectivity_time/ImageServer';
+// (Only the fallback now: its server can take 5-10 seconds to answer.) The same radar, a picture every
+// 4 minutes for the last several hours, from NOAA nowCOAST, which answers in about a quarter second.
+const RADAR_LOOP = 'https://nowcoast.noaa.gov/geoserver/observations/weather_radar/wms';
+const RADAR_LAYER = 'conus_base_reflectivity_mosaic';
 // Clouds under the radar: GOES-East longwave infrared every 5 minutes (NOAA nowCOAST), so they show
 // day and night; cold (high, thick) cloud is bright in it, the ground dark. Shown as soft white cloud.
 const CLOUDS_WMS = 'https://nowcoast.noaa.gov/geoserver/satellite/wms';
@@ -129,6 +131,35 @@ export const RADAR_RAMP = [
   [95, 200, 255, 175], [60, 175, 255, 200], [35, 145, 250, 215], [30, 115, 240, 225], [55, 85, 235, 232],
   [95, 65, 228, 236], [135, 50, 220, 240], [175, 40, 210, 244], [210, 35, 190, 248],
 ];
+// nowCOAST's own color table (its GetStyles): [dBZ, r, g, b]. Read back to the radar's strength, then
+// painted in the steps above, which start at these strengths.
+const RADAR_DBZ = [
+  [1, 156, 155, 123], [2, 144, 143, 122], [3, 131, 131, 120], [5, 119, 119, 119], [6, 89, 148, 148], [8, 59, 177, 177],
+  [9, 29, 206, 206], [10, 0, 236, 236], [11, 0, 217, 238], [13, 0, 198, 241], [14, 0, 179, 243], [15, 1, 160, 246],
+  [16, 0, 120, 246], [18, 0, 80, 246], [19, 0, 40, 246], [20, 0, 0, 246], [21, 0, 63, 184], [23, 0, 127, 123],
+  [24, 0, 191, 61], [25, 0, 255, 0], [26, 0, 241, 0], [28, 0, 227, 0], [29, 0, 213, 0], [30, 0, 200, 0], [31, 0, 186, 0],
+  [33, 0, 172, 0], [34, 0, 158, 0], [35, 0, 144, 0], [36, 63, 171, 0], [38, 127, 199, 0], [39, 191, 227, 0], [40, 255, 255, 0],
+  [43, 243, 223, 0], [45, 231, 192, 0], [48, 243, 168, 0], [50, 255, 144, 0], [53, 255, 72, 0], [55, 255, 0, 0],
+  [60, 220, 0, 0], [65, 192, 0, 0], [68, 223, 0, 127], [70, 255, 0, 255], [75, 153, 85, 201],
+];
+const RADAR_FROM = [0, 5, 12, 18, 25, 33, 40, 45, 55];
+export function radarStep(r, g, b) {
+  let dbz = 0;
+  let bestD = Infinity;
+  for (const [z, R, G, B] of RADAR_DBZ) {
+    const d = (r - R) ** 2 + (g - G) ** 2 + (b - B) ** 2;
+    if (d < bestD) { bestD = d; dbz = z; }
+  }
+  return RADAR_FROM.findLastIndex((from) => dbz >= from);
+}
+const radarLoopColor = (r, g, b) => RADAR_RAMP[radarStep(r, g, b)];
+// The picture times in nowCOAST's list of layers (its GetCapabilities), newest first.
+export function radarTimesIn(xml) {
+  const layer = xml.split(`<Name>${RADAR_LAYER}</Name>`)[1]?.split('<Name>')[0] ?? '';
+  const list = /<Dimension[^>]*name="time"[^>]*>([^<]*)</.exec(layer)?.[1] ?? '';
+  return [...new Set(list.split(',').map((t) => Date.parse(t.trim())).filter(Number.isFinite))].sort((a, b) => b - a);
+}
+// (The fallback server's colors.)
 const radarColor = (r, g, b) => {
   let best = 0;
   let bestD = Infinity;
@@ -528,14 +559,19 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
       },
     });
   }
-  // Radar loop: the last hour of NOAA's radar frames (about 5 minutes apart), each repainted once and
-  // kept; playing steps through them, holding a moment on the newest. Falls back to the single
-  // latest picture if the frames can't be listed.
+  // Radar loop: the last hour of NOAA's radar frames, each repainted once and kept; playing steps
+  // through them, holding a moment on the newest. The newest shows as soon as it's here, and the rest
+  // fill in behind it. Falls back to the single latest picture if the frames can't be listed.
   let frames = []; // [{ t, layer, clouds }] oldest first
-  const frameCache = new Map(); // time → overlay (cleared when the map's size changes)
-  const cloudCache = new Map(); // time → cloud overlay (or null when the satellite didn't answer)
-  // (A frame leaving the cache: its pictures' memory is freed.)
-  const dropFrame = (t) => { frameCache.get(t)?.dispose?.(); cloudCache.get(t)?.dispose?.(); frameCache.delete(t); cloudCache.delete(t); };
+  const frameCache = new Map(); // time → promise of its overlay (cleared when the map's size changes)
+  const cloudCache = new Map(); // time → promise of its cloud overlay (null when the satellite didn't answer)
+  // (A frame leaving the cache: its pictures' memory is freed, once they've arrived if they haven't yet.)
+  const dropFrame = (t) => {
+    for (const cache of [frameCache, cloudCache]) {
+      cache.get(t)?.then((o) => o?.dispose?.(), () => {});
+      cache.delete(t);
+    }
+  };
   const cloudSrc = (t) => (w, h, sw, ne) => `${CLOUDS_WMS}?${new URLSearchParams({
     service: 'WMS', version: '1.3.0', request: 'GetMap', layers: 'goes_longwave_imagery', styles: '', crs: 'EPSG:3857',
     bbox: [sw.x, sw.y, ne.x, ne.y].join(','), width: w, height: h, format: 'image/png', time: new Date(t).toISOString(),
@@ -543,21 +579,43 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
   let frameAt = 0;
   let playing = false;
   let playTimer = null;
-  const radarSrc = (t) => (w, h, sw, ne) => `${RADAR_TIME}/exportImage?${new URLSearchParams({
-    bbox: [sw.x, sw.y, ne.x, ne.y].join(','), bboxSR: '3857', imageSR: '3857', size: `${w},${h}`, format: 'png32',
-    transparent: 'true', time: t, f: 'image',
+  const radarSrc = (t) => (w, h, sw, ne) => `${RADAR_LOOP}?${new URLSearchParams({
+    service: 'WMS', version: '1.3.0', request: 'GetMap', layers: RADAR_LAYER, styles: '', crs: 'EPSG:3857',
+    bbox: [sw.x, sw.y, ne.x, ne.y].join(','), width: w, height: h, format: 'image/png', transparent: 'true', time: new Date(t).toISOString(),
   })}`;
-  async function radarTimes() {
-    const q = new URLSearchParams({ where: '1=1', outFields: 'idp_validtime', returnGeometry: 'false', orderByFields: 'idp_validtime', f: 'json' });
-    const d = await (await fetch(`${RADAR_TIME}/query?${q}`)).json();
-    const all = [...new Set((d.features ?? []).map((f) => f.attributes.idp_validtime).filter(Boolean))].sort((a, b) => b - a);
-    const out = [];
-    for (const t of all) {
-      if (t < all[0] - 3600000) break;
-      if (!out.length || out.at(-1) - t >= 5 * 60000) out.push(t);
-    }
-    return out.reverse();
+  // The last hour's frames, 5 or more minutes apart, oldest first. (One request serves everyone who
+  // asks within a minute: opening the layer menu asks ahead.)
+  let timesAsked = null;
+  function radarTimes() {
+    if (timesAsked && Date.now() - timesAsked.at < 60000) return timesAsked.times;
+    const times = (async () => {
+      const res = await fetch(`${RADAR_LOOP}?service=WMS&version=1.3.0&request=GetCapabilities`, { signal: AbortSignal.timeout(8000) });
+      if (!res.ok) throw new Error(`radar times: ${res.status}`);
+      const all = radarTimesIn(await res.text());
+      const out = [];
+      for (const t of all) {
+        if (t < all[0] - 3600000) break;
+        if (!out.length || out.at(-1) - t >= 5 * 60000) out.push(t);
+      }
+      // (A list hours old would pass for "now": better the fallback's latest picture.)
+      if (!out.length || Date.now() - out[0] > 3600000) throw new Error('no recent radar frames');
+      return out.reverse();
+    })();
+    timesAsked = { at: Date.now(), times };
+    times.catch(() => { timesAsked = null; });
+    return times;
   }
+  // One frame's radar and its clouds, each asked for once.
+  const kept = (cache, t, make) => {
+    if (!cache.has(t)) {
+      const p = make();
+      cache.set(t, p);
+      p.catch(() => { if (cache.get(t) === p) cache.delete(t); });
+    }
+    return cache.get(t);
+  };
+  const radarFrame = (t) => kept(frameCache, t, () => picture(radarSrc(t), radarLoopColor, { shadow: isDark() ? 'rgba(0, 0, 0, 0.7)' : 'rgba(12, 28, 70, 0.6)' }));
+  const cloudFrame = (t) => kept(cloudCache, t, () => picture(cloudSrc(t), cloudColor).catch(() => null));
   function showFrame(i) {
     frameAt = i;
     frames.forEach((f, k) => { f.layer.setOpacity(k === i ? 1 : 0); f.clouds?.setOpacity(k === i ? 1 : 0); });
@@ -576,19 +634,34 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
     if (playing) step();
     else if (frames.length) showFrame(frames.length - 1);
   }
-  async function radarLayer() {
+  // onNewest: called with the newest frame's radar the moment it's ready, then again with its clouds.
+  async function radarLayer(onNewest) {
     const times = await radarTimes();
-    if (!times.length) throw new Error('no radar frames');
-    const built = await Promise.all(times.map(async (t) => {
-      const [radar, clouds] = await Promise.all([
-        frameCache.get(t) ?? picture(radarSrc(t), radarColor, { shadow: isDark() ? 'rgba(0, 0, 0, 0.7)' : 'rgba(12, 28, 70, 0.6)' }),
-        cloudCache.has(t) ? cloudCache.get(t) : picture(cloudSrc(t), cloudColor).catch(() => null),
-      ]);
-      frameCache.set(t, radar);
-      cloudCache.set(t, clouds);
-      return { t, layer: radar, clouds };
-    }));
     for (const t of [...frameCache.keys()]) if (!times.includes(t)) dropFrame(t);
+    const frame = async (t) => {
+      const [layer, clouds] = await Promise.all([radarFrame(t), cloudFrame(t)]);
+      return { t, layer, clouds };
+    };
+    const newest = times.at(-1);
+    const built = [];
+    if (onNewest) {
+      const clouds = cloudFrame(newest);
+      try {
+        onNewest({ t: newest, layer: await radarFrame(newest), clouds: null });
+        onNewest({ t: newest, layer: await radarFrame(newest), clouds: await clouds });
+      } catch { /* the loop's older frames may still come */ }
+    }
+    // (Newest first, three at a time, so the phone stays quick while they're painted. One that fails is
+    // left out.)
+    const queue = [...times].reverse();
+    await Promise.all([0, 1, 2].map(async () => {
+      while (queue.length && layerName === 'radar') {
+        const f = await frame(queue.shift()).catch(() => null);
+        if (f) built.push(f);
+      }
+    }));
+    built.sort((x, y) => x.t - y.t);
+    if (!built.length) throw new Error('no radar frames');
     // NOAA lists its newest times a little before their pictures are ready, and those come back blank:
     // a frame far emptier than the others is left out (and not kept, so the next refresh tries again).
     const covs = built.map((f) => f.layer.coverage).sort((a, b) => a - b);
@@ -625,6 +698,15 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
     });
   }
 
+  // The radar's frames onto the map, in place of what's there. (Each frame's clouds first, so its radar
+  // sits on top.)
+  const frameLayers = (list) => L.layerGroup(list.flatMap((f) => [f.clouds?.setOpacity(0), f.layer.setOpacity(0)]).filter(Boolean));
+  function putOverlay(next) {
+    overlay?.remove();
+    overlay?.dispose?.(); // (a single picture: its memory freed; radar frames stay cached)
+    overlay = next?.addTo(map) ?? null;
+  }
+
   async function drawLayer() {
     const mine = ++job;
     clearInterval(radarTimer);
@@ -647,24 +729,30 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
       }
       else if (layerName === 'radar') {
         try {
-          nextFrames = await radarLayer();
-          // (Each frame's clouds first, so its radar sits on top.)
-          next = L.layerGroup(nextFrames.flatMap((f) => [f.clouds?.setOpacity(0), f.layer.setOpacity(0)]).filter(Boolean));
+          // (Already showing the loop: it stays up until the new one is whole.)
+          const first = !frames.length;
+          if (first) onRadar?.({ time: null, playing: false, index: 0, count: 0, loading: true });
+          nextFrames = await radarLayer(first ? (f) => {
+            if (mine !== job) return;
+            putOverlay(frameLayers([f]));
+            frames = [f];
+            showFrame(0);
+          } : null);
+          next = frameLayers(nextFrames);
         } catch {
+          if (mine !== job) return;
           next = await picture(wms(RADAR_WMS), radarColor); // just the latest
         }
       } else if (layerName === 'outlook') next = await outlookLayer();
       else if (layerName === 'snowcast') next = await snowcastLayer();
     } catch { next = null; }
     if (mine !== job) { next?.dispose?.(); return; }
-    overlay?.remove();
-    overlay?.dispose?.(); // (a single picture: its memory freed; radar frames stay cached)
-    overlay = next?.addTo(map) ?? null;
+    putOverlay(next);
     frames = nextFrames;
     if (layerName === 'radar') {
       if (frames.length) {
         if (playing) play(true); else showFrame(frames.length - 1);
-      } else onRadar?.({ time: null, playing: false, index: 0, count: 0 });
+      } else onRadar?.({ time: null, playing: false, index: 0, count: 0, failed: !next });
       // Live: new frames every 3 minutes while it's showing.
       radarTimer = setInterval(() => { if (!document.hidden) drawLayer(); }, 180000);
     } else {
@@ -1720,6 +1808,10 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
     setCast(day, amount) {
       cast = { day, amount };
       if (layerName === 'snowcast') drawLayer();
+    },
+    // The layer menu just opened: the radar's frame list is asked for ahead, in case it's picked.
+    warmRadar() {
+      radarTimes().catch(() => {});
     },
     setLayer(name) {
       if (name === layerName && (overlay || name === 'none')) return;
