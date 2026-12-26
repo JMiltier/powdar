@@ -831,16 +831,24 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
   function placeTowns() {
     // (All the writes, then all the reads, then the decisions, then the writes: the browser lays the
     // page out once, not once per town and side tried.)
-    const view = el.getBoundingClientRect();
+    // (In the map's own pixels: while the map grows into place as it opens, the screen's are scaled.)
+    const host = el.getBoundingClientRect();
+    if (!host.width) return;
+    const k = el.offsetWidth / host.width;
+    const boxOf = (n) => {
+      const r = n.getBoundingClientRect();
+      const b = { left: (r.left - host.left) * k, right: (r.right - host.left) * k, top: (r.top - host.top) * k, bottom: (r.bottom - host.top) * k };
+      return { ...b, width: b.right - b.left, height: b.bottom - b.top };
+    };
     for (const t of towns) { t.node.hidden = false; t.node.dataset.side = t.state ? 'C' : 'right'; if (t.alts.length) t.marker.setLatLng(t.at); }
     for (const spots of shields) for (const n of spots) n.hidden = false;
     const taken = [];
-    for (const n of el.querySelectorAll('.pin:not(.hidden) .pin-bubble, .pin-dot, .pin:not(.hidden) .pin-tail line:not([style*="none"]), .west-bubble')) taken.push(n.getBoundingClientRect());
-    const rights = towns.map(({ node }) => node.getBoundingClientRect());
-    const shieldBoxes = shields.map((spots) => spots.map((n) => n.getBoundingClientRect()));
+    for (const n of el.querySelectorAll('.pin:not(.hidden) .pin-bubble, .pin-dot, .pin:not(.hidden) .pin-tail line:not([style*="none"]), .west-bubble, .west-dot')) taken.push(boxOf(n));
+    const rights = towns.map(({ node }) => boxOf(node));
+    const shieldBoxes = shields.map((spots) => spots.map(boxOf));
     const overlaps = (a, b) => a.left < b.right + 3 && a.right > b.left - 3 && a.top < b.bottom + 3 && a.bottom > b.top - 3;
     const pad = getPadding();
-    const inside = (b) => b.left >= view.left + 4 && b.right <= view.right - 4 && b.top >= view.top + pad.top && b.bottom <= view.bottom - pad.bottom;
+    const inside = (b) => b.left >= (pad.left ?? 0) + 4 && b.right <= el.offsetWidth - 4 && b.top >= pad.top && b.bottom <= el.offsetHeight - pad.bottom;
     // Each side's box from the right-hand one: mirrored for left; for above and below, the name
     // (without the square) centered over or under the square.
     const boxFor = (r, a, side) => {
@@ -856,7 +864,7 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
     const sides = towns.map((t, i) => {
       if (t.resortTown && !labelsOff) return null;
       const p = map.latLngToContainerPoint(t.at);
-      const a = { x: view.left + p.x, y: view.top + p.y };
+      const a = p;
       if (t.state) {
         // Its spots in turn (the name measured at the first, moved to each): the first that's clear.
         for (const at of [t.at, ...t.alts]) {
@@ -874,7 +882,6 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
       for (const side of t.fixed ? [t.fixed] : t.state ? ['C'] : ['right', 'left', 'below', 'above']) {
         const box = boxFor(rights[i], a, side);
         if (t.fixed || (inside(box) && !taken.some((b) => b.width + b.height > 0 && overlaps(box, b)))) {
-          // (Copied field by field: a DOMRect's fields aren't its own, so {...box} would be empty.)
           taken.push({ left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.right - box.left, height: box.bottom - box.top });
           return side;
         }
@@ -882,9 +889,9 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
       return null;
     });
     const shown = shieldBoxes.map((boxes) => {
-      const k = boxes.findIndex((box) => inside(box) && !taken.some((b) => b.width + b.height > 0 && overlaps(box, b)));
-      if (k >= 0) taken.push(boxes[k]);
-      return k;
+      const at = boxes.findIndex((box) => inside(box) && !taken.some((b) => b.width + b.height > 0 && overlaps(box, b)));
+      if (at >= 0) taken.push(boxes[at]);
+      return at;
     });
     towns.forEach((t, i) => {
       t.node.hidden = !sides[i];
@@ -1724,29 +1731,103 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
   // The West: a bubble per area (its best number for the current view) beside its resorts' dots.
   const bubbles = new Map();
   const dotted = new Set();
-  const keepOnScreen = () => {
-    const box = el.getBoundingClientRect();
-    for (const a of west?.areas ?? []) {
+  const areaDots = new Map(); // code → its resorts' [lat, lon]
+  const areaMarkers = new Map();
+  // Each area's label goes in the clear spot nearest its own resorts: never on any area's dots or
+  // another label, lined up with the resorts (beside, above or below their middle) and, for an area that is
+  // a state (home: its box), inside that state as far as it fits. Room is kept for the widest number,
+  // and the edge facing the dots stays put, so a label doesn't move when its number changes.
+  const VALUE_ROOM = 48;
+  let bubblesFor = '';
+  const placeBubbles = () => {
+    const areas = west?.areas ?? [];
+    const sizes = areas.map((a) => {
+      const node = bubbles.get(a.code);
+      const w = node.offsetWidth - node.querySelector('.pin-val').offsetWidth + VALUE_ROOM;
+      return { w, h: node.offsetHeight };
+    });
+    if (sizes.some((z) => !z.h)) return; // (labels off: placed when they're back)
+    const view = map.getSize();
+    const pad = getPadding();
+    const key = JSON.stringify([view, pad, map.getZoom(), map.getCenter(), sizes, [...areaDots].map(([c, d]) => [c, d.length])]);
+    if (key === bubblesFor) return;
+    bubblesFor = key;
+    const px = (at) => map.latLngToContainerPoint(at);
+    const dotsOf = areas.map((a) => (areaDots.get(a.code) ?? a.box).map(px));
+    const allDots = dotsOf.flat();
+    const GAP = 7; // from a dot's middle to a label's edge
+    const STEP = 3;
+    // Every clear spot for each area, best first…
+    const mids = [];
+    const spots = areas.map((a, i) => {
+      const { w, h } = sizes[i];
+      const own = dotsOf[i];
+      const xs = own.map((d) => d.x);
+      const ys = own.map((d) => d.y);
+      const mid = { x: own.reduce((t, d) => t + d.x, 0) / own.length, y: own.reduce((t, d) => t + d.y, 0) / own.length };
+      mids.push(mid);
+      const home = a.home && { a: px([a.home[1][0], a.home[0][1]]), b: px([a.home[0][0], a.home[1][1]]) };
+      const found = [];
+      for (let y = Math.min(...ys) - h * 2; y <= Math.max(...ys) + h; y += STEP) {
+        if (y < pad.top + 6 || y + h > view.y - pad.bottom - 6) continue;
+        for (let x = Math.min(...xs) - w - 30; x <= Math.max(...xs) + 30; x += STEP) {
+          if (x < (pad.left ?? 0) + 6 || x + w > view.x - (pad.right ?? 0) - 6) continue;
+          let near = Infinity;
+          const reach = (d) => Math.hypot(Math.max(x - d.x, 0, d.x - x - w), Math.max(y - d.y, 0, d.y - y - h));
+          for (const d of own) near = Math.min(near, reach(d));
+          if (near < GAP || allDots.some((d) => reach(d) < GAP)) continue;
+          const cx = x + w / 2;
+          const cy = y + h / 2;
+          let cost = near + reach(mid) + Math.min(Math.abs(cx - mid.x), Math.abs(cy - mid.y)) * 0.5;
+          if (home) {
+            const inX = Math.max(0, Math.min(x + w, home.b.x) - Math.max(x, home.a.x));
+            const inY = Math.max(0, Math.min(y + h, home.b.y) - Math.max(y, home.a.y));
+            cost += 50 * (1 - (inX * inY) / (w * h));
+          }
+          found.push({ x, y, w, h, cost });
+        }
+      }
+      return found.sort((p, q) => p.cost - q.cost);
+    });
+    // …then the best set together: each order of choosing is tried, so one area can't take another's
+    // only clear spot.
+    const clash = (p, b) => p.x < b.x + b.w + 6 && p.x + p.w > b.x - 6 && p.y < b.y + b.h + 5 && p.y + p.h > b.y - 5;
+    let bestSet = { cost: Infinity, at: [] };
+    const choose = (left, at, cost) => {
+      if (cost >= bestSet.cost) return;
+      if (!left.length) { bestSet = { cost, at }; return; }
+      for (const i of left) {
+        const spot = spots[i].find((p) => !at.some((b) => b && clash(p, b)));
+        const next = [...at];
+        next[i] = spot;
+        choose(left.filter((j) => j !== i), next, cost + (spot?.cost ?? 1000));
+      }
+    };
+    choose(areas.map((_, i) => i), [], 0);
+    areas.forEach((a, i) => {
+      const best = bestSet.at[i];
+      const mid = mids[i];
+      // (Nowhere clear, on a tiny map: at its usual spot.)
       const node = bubbles.get(a.code);
       node.classList.remove('side-E', 'side-W', 'side-C');
-      node.classList.add(`side-${a.side ?? 'E'}`);
-      if (a.side === 'C') continue;
-      const b = node.getBoundingClientRect();
-      if (b.right > box.right - 6) node.classList.replace('side-E', 'side-W');
-      else if (b.left < box.left + 6) node.classList.replace('side-W', 'side-E');
-    }
+      if (!best) { node.classList.add('side-C'); areaMarkers.get(a.code).setLatLng(a.at); return; }
+      const side = best.x >= mid.x ? 'E' : best.x + best.w <= mid.x ? 'W' : 'C';
+      node.classList.add(`side-${side}`);
+      const x = side === 'E' ? best.x : side === 'W' ? best.x + best.w : best.x + best.w / 2;
+      areaMarkers.get(a.code).setLatLng(map.containerPointToLatLng([x, best.y + best.h / 2]));
+    });
   };
   if (west) {
     map.createPane('westDots').style.zIndex = 590;
     for (const a of west.areas) {
       const node = document.createElement('button');
       node.type = 'button';
-      node.className = `west-bubble side-${a.side ?? 'E'}`;
+      node.className = 'west-bubble side-C';
       node.innerHTML = '<b class="pin-val"></b><span class="west-name"></span>';
       node.querySelector('.west-name').textContent = a.name;
       L.DomEvent.disableClickPropagation(node);
       node.addEventListener('click', () => west.onPick(a.code));
-      L.marker(a.at, { icon: L.divIcon({ html: node, className: 'west-host', iconSize: [0, 0] }), keyboard: false, zIndexOffset: 1000 }).addTo(map);
+      areaMarkers.set(a.code, L.marker(a.at, { icon: L.divIcon({ html: node, className: 'west-host', iconSize: [0, 0] }), keyboard: false, zIndexOffset: 1000 }).addTo(map));
       bubbles.set(a.code, node);
     }
     map.on('click', () => west.onDismiss?.()); // (the map around the bubbles: back to the area)
@@ -1760,6 +1841,7 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
         const v = values[code] ?? { text: '·', level: 'none' };
         if (v.dots && !dotted.has(code)) {
           dotted.add(code);
+          areaDots.set(code, v.dots);
           for (const at of v.dots) L.circleMarker(at, { pane: 'westDots', radius: 2.5, weight: 1, className: 'west-dot', interactive: false }).addTo(map);
         }
         const val = node.querySelector('.pin-val');
@@ -1768,7 +1850,7 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
         node.classList.toggle('is-current', Boolean(v.current));
         node.setAttribute('aria-label', `${node.querySelector('.west-name').textContent}: ${v.label ?? v.text}`);
       }
-      keepOnScreen();
+      placeBubbles();
       requestAnimationFrame(placeTowns); // (the cities go around the bubbles)
     },
     update,
@@ -1792,6 +1874,7 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
       el.classList.toggle('labels-off', mode !== 'all');
       el.classList.toggle('dots-off', mode === 'none');
       if (mode === 'all' && laidOutHidden) { laidOutHidden = false; layout(); }
+      if (west) placeBubbles();
       requestAnimationFrame(placeTowns); // (towns fill the room the labels leave)
     },
     // Radar loop: play or pause (paused shows the newest frame).
@@ -1837,7 +1920,7 @@ export function createSnowMap(el, { resorts, onSelect, getPadding, extend, place
       // No animated pan: the labels must be laid out from the map's final positions.
       map.invalidateSize({ animate: false, pan: false });
       fit();
-      if (west) { keepOnScreen(); requestAnimationFrame(placeTowns); } else layout();
+      if (west) { placeBubbles(); requestAnimationFrame(placeTowns); } else layout();
       for (const t of [...frameCache.keys()]) dropFrame(t); // pictures were for the old size
       if (layerName !== 'none') drawLayer();
     },

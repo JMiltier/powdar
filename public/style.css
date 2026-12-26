@@ -1213,8 +1213,8 @@ body.reordering .rrow.dragging { transform-origin: center; }
   background: var(--card); color: var(--text); font: 700 0.95rem 'Powdar Labels', system-ui, sans-serif; white-space: nowrap; cursor: pointer;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28); transform: translateY(-50%);
 }
-.west-bubble.side-E { left: 10px; }
-.west-bubble.side-W { right: 10px; }
+.west-bubble.side-E { left: 0; }
+.west-bubble.side-W { right: 0; }
 .west-bubble.side-C { left: 0; transform: translate(-50%, -50%); }
 .west-bubble .pin-val { font-size: 0.9rem; padding: 3px 8px; }
 .west-bubble.is-current { box-shadow: 0 0 0 2px var(--accent), 0 2px 10px rgba(0, 0, 0, 0.28); }

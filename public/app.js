@@ -30,11 +30,11 @@ const ALL_STATES = false;
 // its bubble sits on the West map (side: right of that spot, left, or C centered on it); box: where
 // its resorts are.
 const AREAS = [
-  { code: 'CO', name: 'Colorado', at: [36.95, -106.6], side: 'C', box: [[37.4, -108.2], [40.55, -105.4]] },
-  { code: 'UT', name: 'Utah', at: [41.95, -112.9], side: 'W', box: [[37.6, -112.95], [42.0, -111.4]] },
-  { code: 'TAHOE', name: 'Tahoe', at: [39.05, -119.6], side: 'E', box: [[38.15, -120.42], [39.4, -119.85]] },
-  { code: 'MAMMOTH', name: 'Mammoth', at: [37.3, -118.75], side: 'E', box: [[37.6, -119.12], [37.8, -118.98]] },
-  { code: 'SOCAL', name: 'SoCal', at: [33.95, -117.25], side: 'C', box: [[34.18, -117.72], [34.4, -116.83]] },
+  { code: 'CO', name: 'Colorado', at: [36.95, -106.6], home: [[37, -109.05], [41, -102.05]], box: [[37.4, -108.2], [40.55, -105.4]] },
+  { code: 'UT', name: 'Utah', at: [41.95, -112.9], home: [[37, -114.05], [42, -109.05]], box: [[37.6, -112.95], [42.0, -111.4]] },
+  { code: 'TAHOE', name: 'Tahoe', at: [39.05, -119.6], box: [[38.15, -120.42], [39.4, -119.85]] },
+  { code: 'MAMMOTH', name: 'Mammoth', at: [37.3, -118.75], box: [[37.6, -119.12], [37.8, -118.98]] },
+  { code: 'SOCAL', name: 'SoCal', at: [33.95, -117.25], box: [[34.18, -117.72], [34.4, -116.83]] },
 ];
 // Every area (or, nationwide, state) with resorts. Anything else in the address or storage is ignored
 // (e.g. an old bad "#half").
