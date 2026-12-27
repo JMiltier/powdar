@@ -7,7 +7,7 @@ import { parseSnotel, snotelUrl, stationSeason, waterYear } from './snotel.js';
 import { feedReader, summarizeLifts } from './lifts.js';
 import { nohrscUrl, parseNohrsc } from './noaa.js';
 import { liftsDue } from './lift-hours.js';
-import { blendForecast, nwsSnowHours, localDate, seasonOf, getJson, getText, pool, MODEL_DAYS } from './report.js';
+import { blendForecast, mountainDays, nwsSnowHours, localDate, seasonOf, getJson, getText, pool, MODEL_DAYS } from './report.js';
 
 const NWS = 'https://api.weather.gov/gridpoints';
 
@@ -59,6 +59,7 @@ export async function buildStateReport({ code, name, resorts, prev, refresh, fet
     const fresh = resorts.map((r, i) => blendForecast({
       nws: nwsData[i],
       periods: nwsText[i],
+      mtn: mountainDays(MODELS.map((m, k) => modelData[k]?.[i])),
       sources: [
         { id: 'nws', hours: nwsSnowHours(nwsData[i]) },
         ...MODELS.map((m, k) => ({ id: m.id, hours: snowHours(modelData[k]?.[i]) })),

@@ -1000,9 +1000,14 @@ body.reordering, body.reordering * { user-select: none; cursor: grabbing; }
 /* Forecast days: tap one for its full forecast. */
 .day { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .day[aria-expanded="true"] { background: var(--accent-soft); }
-.day-wind { font-size: 0.64rem; font-weight: 700; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.day-wind { font-weight: 700; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .day-wind.windy { color: #c2410c; }
 :root[data-theme="dark"] .day-wind.windy { color: #fb923c; }
+/* How cold the ski day feels with the wind; at 0 °F and under it stands out. */
+.day-feel, .day-wind { font-size: min(0.62rem, 2.55vw); }
+.day-feel { font-weight: 650; color: var(--muted); white-space: nowrap; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.day-feel.bitter { color: #1d4ed8; font-weight: 750; }
+:root[data-theme="dark"] .day-feel.bitter { color: #93c5fd; }
 .day-more { margin: -4px 0 12px; padding: 10px 12px; border-radius: 14px; background: var(--accent-soft); }
 .dm-head { margin: 0 0 6px; font-size: 0.9rem; }
 .dm-facts { margin: 0 0 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { blendForecast, buildReport, durationHours, nwsSnowHours, parseCsc, seasonOf, spread, fullSpread, statusFor, withMountainSize, CSC_FEED } from '../src/report.js';
+import { blendForecast, mountainDays, windChill, buildReport, durationHours, nwsSnowHours, parseCsc, seasonOf, spread, fullSpread, statusFor, withMountainSize, CSC_FEED } from '../src/report.js';
 import { MODELS, snowHours, snowRatio } from '../src/models.js';
 import { RESORTS } from '../src/resorts.js';
 
@@ -433,4 +433,29 @@ test('getJson: a server that never answers is given up on, not waited for', asyn
   const t = Date.now();
   await assert.rejects(getJson(hang, 'https://example.com', { tries: 2, backoff: 1, timeout: 30 }));
   assert.ok(Date.now() - t < 1000);
+});
+
+// Breckenridge, Dec 26 2026: a forecast high of 24° and "7 mph" wind, on a day that felt about −10° with
+// gusts over 30 on the mountain.
+test('mountainDays: how cold and windy the ski day is, from its worst hours, not the high or the night', () => {
+  const from = Date.parse('2026-12-26T00:00:00-07:00') / 1000;
+  const loc = (c, wind, gust, hours = 24) => ({ hourly: {
+    time: Array.from({ length: hours }, (_, h) => from + h * 3600),
+    // (Colder and windier before 9 am and after 4 pm: not the ski day.)
+    temperature_2m: Array.from({ length: hours }, (_, h) => (h < 9 || h >= 16 ? -30 : h < 11 ? c : c + 6)),
+    wind_speed_10m: Array.from({ length: hours }, (_, h) => (h < 9 || h >= 16 ? 60 : wind)),
+    ...(gust == null ? {} : { wind_gusts_10m: Array.from({ length: hours }, (_, h) => (h < 9 || h >= 16 ? 90 : gust)) }),
+  } });
+  const day = mountainDays([loc(-15, 16, 31), loc(-15, 16, 31), loc(-15, 16, null), null]).get('2026-12-26');
+  assert.deepEqual(day, { feel: -14, gust: 31 }); // 5 °F and 16 mph
+  // Part of a day isn't the day; no models, nothing claimed.
+  assert.deepEqual(mountainDays([loc(-15, 16, 31, 12)]).get('2026-12-26'), { feel: null, gust: null });
+  assert.equal(mountainDays([null, null]).size, 0);
+});
+
+test('windChill matches the Weather Service’s chart, and leaves mild or calm air alone', () => {
+  assert.equal(Math.round(windChill(5, 15)), -13);
+  assert.equal(Math.round(windChill(0, 30)), -26);
+  assert.equal(windChill(20, 2), 20);
+  assert.equal(windChill(55, 20), 55);
 });

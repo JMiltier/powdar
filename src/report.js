@@ -201,11 +201,49 @@ export function surfaceWeather(locs, today) {
   });
 }
 
+// Wind chill (°F, mph), the Weather Service's formula; the air temperature itself where it doesn't apply.
+export const windChill = (f, mph) => (f > 50 || mph <= 3 ? f : 35.74 + 0.6215 * f + (0.4275 * f - 35.75) * mph ** 0.16);
+
+// What a ski day is like at mid-mountain, by local date, from the models' hourly data (each hour the
+// middle of the models that have it), 9 am to 4 pm: feel, the coldest it feels (°F, with wind chill),
+// and gust, the strongest gust (mph). The Weather Service's high and low are for a point often near the
+// base, and its wind is the steady speed, so a bitter, gusty day up top can read as a mild one.
+// Checked a day ahead against six mountain-pass stations, Dec 20–26 2026: feel within about 5° (2° too
+// warm on average), gusts within about 8 mph (3 too low). The models' steady wind alone ran 11 mph
+// too low up there, so it isn't shown.
+export function mountainDays(locs) {
+  const hours = new Map(); // ms → { t: [°C], w: [mph], g: [mph] }
+  for (const loc of locs) {
+    const h = loc?.hourly;
+    h?.time?.forEach((t, i) => {
+      const ms = t * 1000;
+      const hour = localHour(ms);
+      if (hour < 9 || hour >= 16) return;
+      if (!hours.has(ms)) hours.set(ms, { t: [], w: [], g: [] });
+      const e = hours.get(ms);
+      for (const [k, v] of [['t', h.temperature_2m?.[i]], ['w', h.wind_speed_10m?.[i]], ['g', h.wind_gusts_10m?.[i]]]) if (v != null) e[k].push(v);
+    });
+  }
+  const mid = (a) => { const v = [...a].sort((x, y) => x - y); const n = v.length; return n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2; };
+  const days = new Map(); // date → { feels, gusts }
+  for (const [ms, e] of hours) {
+    const date = localDate(new Date(ms));
+    if (!days.has(date)) days.set(date, { feels: [], gusts: [] });
+    const d = days.get(date);
+    if (e.t.length && e.w.length) d.feels.push(windChill(mid(e.t) * 9 / 5 + 32, mid(e.w)));
+    if (e.g.length) d.gusts.push(mid(e.g));
+  }
+  // (Only days the forecast covers right through: a few morning hours aren't the day.)
+  const whole = (a, pick) => (a.length >= 7 ? Math.round(pick(...a)) : null);
+  return new Map([...days].map(([date, d]) => [date, { feel: whole(d.feels, Math.min), gust: whole(d.gusts, Math.max) }]));
+}
+
 // ens (optional): this resort's ensemble summary for today ({ days: [{ date, mid, lo, hi }], next7,
 // week2, runs }), see src/ensemble.js. Days 1–3 stay with the single runs and the Weather Service
 // (strongest up close); days 4–7 average their consensus with the ensembles' middle; days 8–14 come
 // from the ensembles alone.
-export function blendForecast({ sources, nws, periods, ens = null, weights = null }, now) {
+// mtn (optional): mountainDays, how cold and windy each day is at mid-mountain.
+export function blendForecast({ sources, nws, periods, ens = null, weights = null, mtn = null }, now) {
   const today = localDate(now);
   const dates = Array.from({ length: OUTLOOK_DAYS }, (_, i) => addDays(today, i));
   // (A week back: the −7d view and a resort's "last 7 days" bars, the models' estimate filling any day
@@ -272,7 +310,7 @@ export function blendForecast({ sources, nws, periods, ens = null, weights = nul
     let s = picked(reach(i), (p) => p.snow.get(date), weights?.[i], range) ?? range(per.map((p) => p.snow.get(date)));
     const e = i >= 3 ? ensOn(date) : null;
     if (e) s = { mid: round1((s.mid + e.mid) / 2), lo: round1(Math.min(s.lo, e.lo)), hi: round1(Math.max(s.hi, e.hi)) };
-    return { date, snow: s.mid, snowLo: s.lo, snowHi: s.hi, ...temps.get(date), ...sky.get(date) };
+    return { date, snow: s.mid, snowLo: s.lo, snowHi: s.hi, ...temps.get(date), ...sky.get(date), ...mtn?.get(date) };
   });
   const n72 = picked((p) => p.lastT >= nowMs + 66 * HOUR, (p) => p.next72, weights?.[3] ?? null, fullSpread) ?? fullSpread(per.map((p) => p.next72));
   let n7 = pick(reach(FORECAST_DAYS - 1), (p) => sumDays(p, 0, FORECAST_DAYS - 1)) ?? spread(per.map((p) => sumDays(p, 0, FORECAST_DAYS - 1)));
@@ -1158,6 +1196,7 @@ export async function buildReport({ region: R = REGIONS.CO, fetch: fetchFn = fet
       ens: scaleEns(ensemble?.byId?.[r.id] ?? null, f),
       nws: nwsData[i],
       periods: nwsText[i],
+      mtn: mountainDays(MODELS.map((m, k) => modelData[k]?.[i])),
       sources: [
         { id: 'nws', hours: nwsSnowHours(nwsData[i]) },
         // (NOAA's Blend is bias-corrected already: not scaled again.)

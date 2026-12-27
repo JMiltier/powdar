@@ -916,12 +916,16 @@ function renderList() {
     || `<p class="empty">${state.openOnly && !state.favsOnly && state.pass === 'all' ? 'Nothing open yet.' : 'No resorts match these filters.'} <button type="button" class="link" data-clear-filters>Show all</button></p>`);
 }
 
-// Wind for a day column: the strongest speed in the Weather Service's wording ("10 to 15 mph"), with
-// its direction (the night's when only the night is left today).
+// Wind for a day column: the strongest gust of the ski day at mid-mountain (d.gust), or without it the
+// strongest steady speed in the Weather Service's wording ("10 to 15 mph"), with its direction (the
+// night's when only the night is left today). windy: enough to make lifts cold or put them on hold.
 function dayWind(d) {
   const text = d.wind ?? d.nightWind;
   const nums = String(text ?? '').match(/\d+/g)?.map(Number);
-  return { max: nums?.length ? Math.max(...nums) : null, dir: (d.wind ? d.windDir : d.nightWindDir) ?? '', text: text ?? '' };
+  const steady = nums?.length ? Math.max(...nums) : null;
+  const dir = (d.wind ? d.windDir : d.nightWindDir) ?? '';
+  if (d.gust != null) return { short: `gusts ${windNum(d.gust)}`, windy: d.gust >= 35, text: `gusts to ${windNum(d.gust)} ${windUnit()}` };
+  return { short: steady != null ? `${dir} ${windNum(steady)}` : '', windy: steady >= 25, text: windText(text ?? '') };
 }
 const windUnit = () => (metric() ? 'km/h' : 'mph');
 const windNum = (mph) => Math.round(metric() ? mph * 1.609 : mph);
@@ -933,9 +937,11 @@ function dayMore(d) {
   if (!d) return '';
   const facts = [
     ['High / low', `${deg(d.hi)} / ${deg(d.lo)}`],
+    d.feel != null ? ['Feels as cold as', deg(d.feel)] : null,
+    d.gust != null ? ['Gusts up to', `${windNum(d.gust)} ${windUnit()}`] : null,
     ['New snow', d.snow >= 0.5 ? `${inches(d.snow)}${rangeText([d.snowLo, d.snowHi]) ? ` <small>(${esc(rangeText([d.snowLo, d.snowHi]))})</small>` : ''}` : 'None'],
     d.pop != null || d.nightPop != null ? ['Chance of snow or rain', `${d.pop != null ? `${d.pop}%` : ''}${d.pop != null && d.nightPop != null ? ' · ' : ''}${d.nightPop != null ? `${d.nightPop}% tonight` : ''}`] : null,
-    d.wind ? ['Wind', `${esc(d.windDir ?? '')} ${esc(windText(d.wind))}`] : null,
+    d.wind ? ['Steady wind', `${esc(d.windDir ?? '')} ${esc(windText(d.wind))}`] : null,
     d.nightWind ? ['Wind tonight', `${esc(d.nightWindDir ?? '')} ${esc(windText(d.nightWind))}`] : null,
     d.uv != null ? ['UV index', `${d.uv} <small>(${UV_WORDS[uvLevel(d.uv)]})</small>`] : null,
   ].filter(Boolean);
@@ -944,6 +950,7 @@ function dayMore(d) {
     <div class="day-more">
       <p class="dm-head"><b>${esc(longDay(d.date))}</b> <span class="muted">${esc(d.sky ?? d.night ?? '')}</span></p>
       <dl class="dm-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+      ${d.feel != null || d.gust != null ? '<p class="source">Feels like and gusts: mid-mountain, 9 am–4 pm. Top lifts and ridges are often colder and windier.</p>' : ''}
       ${words.length ? `${words.map(([k, t]) => `<p class="dm-words"><b>${k}</b> ${esc(t)}</p>`).join('')}
       <p class="source">National Weather Service forecast, as written${state.unit === 'C' || metric() ? ' (in °F, inches and mph)' : ''}</p>` : ''}
     </div>`;
@@ -964,7 +971,8 @@ function renderDetail(r) {
         <span class="day-name">${weekday(d.date, today)}</span>
         <span class="day-sky" title="${esc(d.sky ?? d.night ?? '')}">${weatherIcon(d.sky ?? d.night) || '&nbsp;'}</span>
         <span class="day-temp">${deg(d.hi)}<i>${deg(d.lo)}</i></span>
-        <span class="day-wind${w.max >= 25 ? ' windy' : ''}" title="Wind ${esc(w.text)}">${w.max != null ? `${esc(w.dir)} ${windNum(w.max)}` : '&nbsp;'}</span>
+        ${d.feel != null ? `<span class="day-feel${d.feel <= 0 ? ' bitter' : ''}" title="With the wind, feels as cold as ${deg(d.feel)} at mid-mountain">feels ${deg(d.feel)}</span>` : ''}
+        <span class="day-wind${w.windy ? ' windy' : ''}" title="Wind: ${esc(w.text)}">${esc(w.short) || '&nbsp;'}</span>
         ${d.uv != null ? `<span class="day-uv uv-${uvLevel(d.uv)}" title="UV index ${d.uv} (${UV_WORDS[uvLevel(d.uv)]})">UV ${d.uv}</span>` : ''}
         <span class="day-snow">${d.snow > 0 ? inches(d.snow) : ''}</span>
       </button>`;
@@ -972,7 +980,7 @@ function renderDetail(r) {
     </div>
     ${dayMore(f.days.find((d) => d.date === state.openDay))}
     ${f.week2 ? `<p class="week2"><b>Days 8–14</b> about ${inches(f.week2.mid)} more${rangeText(f.week2.range) ? ` <span class="muted">(${rangeText(f.week2.range)})</span>` : ''}${stormy(r) ? ' · <span class="stormy-note">stormy pattern likely</span>' : ''}</p>` : ''}
-    <p class="fine">${unitLabel()} · wind ${windUnit()}${f.days.some((d) => d.uv != null) ? ' · UV at the day’s peak' : ''} · Tap a day for more</p>` : '<p class="muted">Forecast unavailable right now.</p>';
+    <p class="fine">${unitLabel()} · ${f.days.some((d) => d.gust != null) ? `gusts in ${windUnit()}, at mid-mountain` : `wind ${windUnit()}`}${f.days.some((d) => d.uv != null) ? ' · UV at the day’s peak' : ''} · Tap a day for more</p>` : '<p class="muted">Forecast unavailable right now.</p>';
 
   // Where every number comes from, gathered at the very bottom for anyone curious.
   const notes = [];
@@ -1699,8 +1707,15 @@ function dayScore(r, which) {
   score += (liftFrac ?? 0) * 5;
   score += (Math.min(base, 48) / 48) * 10;
   score += /sunny|clear/.test(sky) ? 8 : /snow/.test(sky) ? 4 : /cloud/.test(sky) ? 3 : 0;
-  score -= wind >= 25 ? 12 : wind >= 15 ? 5 : 0;
-  if (hi != null) score += hi >= 18 && hi <= 38 ? 7 : hi > 45 || hi < 5 ? -6 : 0;
+  // Wind and cold as felt at mid-mountain (gusts, and the coldest it feels with the wind); where the
+  // models are missing, the Weather Service's steady wind and high.
+  const { gust, feel } = day;
+  const windPts = gust >= 45 || wind >= 25 ? 12 : gust >= 35 ? 8 : gust >= 25 || wind >= 15 ? 4 : 0;
+  const coldPts = feel != null ? (feel <= -10 ? 8 : feel <= 0 ? 5 : 0) : hi != null && hi < 5 ? 6 : 0;
+  score -= windPts + coldPts;
+  if (hi != null && !coldPts) score += hi >= 18 && hi <= 38 ? 7 : hi > 45 ? -6 : 0;
+  const cold = coldPts ? (feel != null ? `feels like ${deg(feel)}` : `a high of ${deg(hi)}`) : null;
+  const windy = windPts >= 8 ? (gust != null ? `gusts to ${windNum(gust)} ${windUnit()}` : `windy, ${windNum(wind)} ${windUnit()}`) : null;
   const q = snowSurface(r, which);
   score += q.score;
   const reasons = [];
@@ -1709,17 +1724,20 @@ function dayScore(r, which) {
   if (runs != null) reasons.push(`${Math.round(runs * 100)}% of runs open`);
   else if (lifts) reasons.push(`${lifts.open} of ${tot(lifts)} lifts`);
   if (day.sky) reasons.push(`${day.sky.replace(/^Chance /, '').replace(/ Showers.*/, ' showers')}, ${deg(hi)}`);
-  if (wind) reasons.push(wind >= 25 ? `windy (${windNum(wind)} ${windUnit()})` : wind >= 15 ? `breezy (${windNum(wind)} ${windUnit()})` : 'light wind');
+  if (cold) reasons.push(cold);
+  if (windy) { if (!q.notes.some((t) => t.startsWith('gusts to'))) reasons.push(windy); }
+  else if (windPts) reasons.push(`breezy (${gust != null ? `gusts ${windNum(gust)}` : windNum(wind)} ${windUnit()})`);
+  else if (wind || gust != null) reasons.push('light wind');
   if (base) reasons.push(`${inches(base)} base`);
   // What the snow will be like leads (after any fresh snow, which is first).
   reasons.splice(fresh >= 1 ? 1 : 0, 0, ...q.notes.slice(0, 2));
   if (which === 0 && r.night) reasons.unshift(`lifts to ${hourText(r.night.until)}`);
   // The short version, for the list's cards: what's good about it, then the main drawback by itself.
   // (Wind and bitter cold count together: a day at −5° and 30 mph is one drawback, not two.)
-  const raw = [hi != null && hi < 5 ? `a high of ${deg(hi)}` : null, wind >= 25 ? `windy, ${windNum(wind)} ${windUnit()}` : null].filter(Boolean);
-  const cons = [...q.cons, ...(raw.length ? [{ pts: (wind >= 25 ? -12 : 0) + (hi != null && hi < 5 ? -6 : 0), text: raw.join(' and ') }] : [])].sort((a, b) => a.pts - b.pts);
+  const raw = [cold, windy].filter(Boolean);
+  const cons = [...q.cons, ...(raw.length ? [{ pts: -((cold ? coldPts : 0) + (windy ? windPts : 0)), text: raw.join(' with ') }] : [])].sort((a, b) => a.pts - b.pts);
   const but = cons[0]?.text.replace(/^melt-freeze:.*?, so /, '').replace(/^huge dump: /, '') ?? null;
-  const pros = reasons.filter((t) => !q.cons.some((c) => c.text === t) && !/^(windy|breezy)/.test(t));
+  const pros = reasons.filter((t) => !q.cons.some((c) => c.text === t) && !/^(windy|breezy)/.test(t) && t !== cold && t !== windy);
   return { r, score, reasons, pros, but };
 }
 // scope: 'all', 'favs' (starred), or 'filter' (the pass and ★ filters now on).
