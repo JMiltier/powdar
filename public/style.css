@@ -1019,6 +1019,40 @@ body.reordering, body.reordering * { user-select: none; cursor: grabbing; }
 .dm-words b { display: block; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .day-more .source { margin: 6px 0 0; }
 
+/* Hour by hour: small charts on one clock, and the picked hour's numbers above them. */
+:root { --hr-t: #c2570c; --hr-f: #2f6fde; --hr-g: #0f8a6b; }
+:root[data-theme="dark"] { --hr-t: #d06f22; --hr-f: #5b8def; --hr-g: #1fa37f; }
+.hr-open { border: 0; border-radius: 999px; padding: 7px 14px; background: var(--accent-soft); color: var(--accent); font: inherit; font-size: 0.82rem; font-weight: 700; cursor: pointer; }
+.hr-open[aria-expanded="true"] { background: var(--accent); color: var(--card); }
+.hr-wait { min-height: 300px; }
+.hr-read { display: grid; grid-template-columns: 1.1fr 0.8fr 1.1fr 1.2fr 1fr; gap: 4px; align-items: baseline; margin: 8px 0 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hr-read span { min-width: 0; }
+.hr-read b { display: block; font-size: 0.95rem; }
+.hr-read small { display: flex; align-items: center; gap: 4px; font-size: 0.7rem; color: var(--muted); }
+.hr-key { width: 9px; height: 3px; border-radius: 2px; background: currentColor; flex: none; }
+.hr-key.hr-s { height: 9px; background: var(--snow); }
+.hr-key.hr-t { background: var(--hr-t); } .hr-key.hr-f { background: var(--hr-f); } .hr-key.hr-g { background: var(--hr-g); }
+.hr-chart { touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; margin-bottom: 10px; border-radius: 8px; }
+.hr-chart > svg { display: block; width: 100%; height: auto; }
+.hr-sky { display: grid; grid-template-columns: repeat(8, 1fr); justify-items: center; margin-bottom: 4px; }
+.hr-sky svg { width: 20px; height: 20px; display: block; }
+.hr-sky .ic-moon { width: 15px; height: 15px; margin: 2.5px; color: var(--muted); }
+.hr-ski { fill: var(--card); opacity: 0.6; }
+.hr-line { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hr-line.hr-t { stroke: var(--hr-t); } .hr-line.hr-f { stroke: var(--hr-f); } .hr-line.hr-g { stroke: var(--hr-g); }
+.hr-area { fill: var(--hr-g); opacity: 0.1; }
+.hr-bar { fill: var(--snow); }
+.hr-base { stroke: var(--muted); stroke-opacity: 0.35; }
+.hr-chart text { font-size: 11px; fill: var(--text); font-variant-numeric: tabular-nums; }
+.hr-num text, .hr-axis text { text-anchor: middle; }
+.hr-num text { font-weight: 700; paint-order: stroke; stroke: var(--accent-soft); stroke-width: 3px; stroke-linejoin: round; }
+.hr-chart .hr-sub text, .hr-chart .hr-axis text, .hr-chart .hr-title { fill: var(--muted); }
+.hr-chart .hr-title { font-weight: 650; }
+.hr-past { fill: var(--accent-soft); opacity: 0.6; }
+.hr-cursor { stroke: var(--text); stroke-opacity: 0.55; }
+.hr-dot { stroke: var(--accent-soft); stroke-width: 2; }
+.hr-dot.hr-t { fill: var(--hr-t); } .hr-dot.hr-f { fill: var(--hr-f); } .hr-dot.hr-g { fill: var(--hr-g); }
+
 /* ---------- Finish ---------- */
 /* Status pills: a soft tint with the status color as text (solid fills shouted down the list). */
 .pill { --pc: var(--tba); color: color-mix(in srgb, var(--pc) 82%, var(--text)); background: color-mix(in srgb, var(--pc) 14%, transparent);

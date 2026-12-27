@@ -144,6 +144,7 @@ const state = {
   cast: { day: 1, amount: 1, areas: null }, // the snow forecast's period and amount
   tempView: read('cs:tempView', 'season'), // the temperature chart: 'season' (the default) or 'close' (4 weeks)
   openDay: null, // the forecast day opened in a resort's page (YYYY-MM-DD)
+  openHour: null, // the hour picked on its hourly chart (0–23), or null for now (noon on other days)
   satDate: null, // the satellite views' day (YYYY-MM-DD), newest real one by default
   satLatest: null,
   selected: null,
@@ -931,9 +932,138 @@ const windUnit = () => (metric() ? 'km/h' : 'mph');
 const windNum = (mph) => Math.round(metric() ? mph * 1.609 : mph);
 const windText = (text) => (metric() ? String(text).replace(/(\d+)/g, (n) => windNum(Number(n))).replace('mph', 'km/h') : text);
 const longDay = (iso) => V.dateFormat('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T12:00:00Z`));
+// ---------- hour by hour ----------
+// Each resort's hourly forecast at mid-mountain (data/app/hours/, src/report.js hourlyChart), fetched when
+// its page opens. A newer one replaces it quietly; without a signal the last one stays.
+const hoursOf = new Map(); // 'CO/vail' → { gen, h, failed }
+function loadHours(r) {
+  const key = `${state.code}/${r.id}`;
+  const gen = state.data.generated;
+  const had = hoursOf.get(key);
+  if (had?.gen === gen) return had;
+  const entry = { gen, h: had?.h ?? null, failed: false, loading: true };
+  hoursOf.set(key, entry);
+  fetch(`data/app/hours/${state.code.toLowerCase()}/${r.id}.json?t=${Date.parse(gen)}`)
+    .then((res) => (res.ok ? res.json() : null))
+    .then((h) => { if (h) entry.h = h; }, () => { entry.failed = true; })
+    .then(() => {
+      entry.loading = false;
+      if (entry.failed) entry.gen = null; // (tried again the next time the page is drawn)
+      if (state.selected === r.id && state.openDay) render();
+    });
+  return entry;
+}
+// One day of it: [{ hour, t, f, g, c, s }], by the area's own clock.
+function dayHours(h, date) {
+  const f = V.dateFormat('en-CA', { timeZone: areaZone(), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
+  const out = [];
+  h.t.forEach((t, i) => {
+    const p = Object.fromEntries(f.formatToParts(new Date(h.from + i * 3_600_000)).map((x) => [x.type, x.value]));
+    if (`${p.year}-${p.month}-${p.day}` === date && t != null) out.push({ hour: Number(p.hour), t, f: h.f[i], g: h.g[i], c: h.c[i], s: h.s[i] });
+  });
+  return out;
+}
+const hourName = (h) => `${((h + 11) % 12) + 1} ${h < 12 ? 'AM' : 'PM'}`;
+const hourSnow = (v) => {
+  if (v == null) return '–';
+  const n = metric() ? v * 2.54 : v;
+  const unit = metric() ? ' cm' : '″';
+  return n < 0.005 ? `0${unit}` : n < 0.05 ? `<0.1${unit}` : `${n.toFixed(1)}${unit}`;
+};
+// The charts share one axis, an hour every 15 units: x is the middle of the hour.
+const HR = { w: 360, step: 15, h: 254, temp: [30, 88], gust: [136, 172], snow: [204, 234] };
+const hrX = (hour) => (hour + 0.5) * HR.step;
+const hrLine = (pts) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join('');
+let hourChart = null; // the one on the page: { hours, y } (for the readout)
+function hourlyBlock(r, d) {
+  hourChart = null;
+  const { h, loading, failed } = loadHours(r);
+  const hours = h ? dayHours(h, d.date) : [];
+  if (!hours.length) return loading ? '<p class="muted small hr-wait">Loading the hours…</p>' : failed ? '<p class="muted small">The hourly charts need a signal.</p>' : '';
+  const scale = (lo, hi, [top, bottom]) => (v) => bottom - ((v - lo) / (hi - lo)) * (bottom - top);
+  const temps = hours.flatMap((x) => [x.t, x.f]).filter((v) => v != null);
+  const lo = Math.min(...temps);
+  const y = {
+    t: scale(lo, Math.max(...temps, lo + 20), HR.temp),
+    g: scale(0, Math.max(40, ...hours.map((x) => x.g ?? 0)), HR.gust),
+    s: scale(0, Math.max(0.4, ...hours.map((x) => x.s ?? 0)), HR.snow),
+  };
+  hourChart = { hours, y };
+  const now = d.date === dayIn() ? denverHour() : null;
+  const line = (k, scaleOf) => hrLine(hours.filter((x) => x[k] != null).map((x) => [hrX(x.hour), scaleOf(x[k])]));
+  // (A number every three hours; the readout has every hour's.)
+  const marks = hours.filter((x) => x.hour % 3 === 1);
+  const num = (x, yy, text) => `<text x="${hrX(x.hour)}" y="${yy.toFixed(1)}">${text}</text>`;
+  const gusts = hours.filter((x) => x.g != null);
+  const snowing = hours.some((x) => x.s >= 0.005);
+  const sky = marks.map(({ hour }) => {
+    const part = hours.filter((x) => x.hour >= hour - 1 && x.hour <= hour + 1);
+    const c = part.reduce((a, x) => a + (x.c ?? 50), 0) / part.length;
+    const night = hour < 6 || hour >= 18;
+    if (part.reduce((a, x) => a + (x.s ?? 0), 0) >= 0.05) return weatherIcon('snow');
+    return c >= 60 ? weatherIcon('cloudy') : night ? (c >= 35 ? weatherIcon('cloudy') : UI.moon) : weatherIcon(c >= 25 ? 'partly' : 'sunny');
+  });
+  const noSnow = hours.every((x) => x.s == null) ? 'timing unclear' : 'none';
+  const bottom = snowing ? HR.h : HR.snow[0] + 6;
+  return `
+    <div class="hr-read" aria-hidden="true"></div>
+    <div class="hr-chart" data-hours tabindex="0" role="slider" aria-label="Forecast by the hour, mid-mountain" aria-valuemin="0" aria-valuemax="23">
+      <div class="hr-sky" aria-hidden="true">${sky.map((i) => `<span>${i}</span>`).join('')}</div>
+      <svg viewBox="0 0 ${HR.w} ${bottom}" aria-hidden="true">
+        <rect class="hr-ski" x="${9 * HR.step}" y="0" width="${7 * HR.step}" height="${bottom - 16}" rx="6"/>
+        <path class="hr-line hr-f" d="${line('f', y.t)}"/><path class="hr-line hr-t" d="${line('t', y.t)}"/>
+        <g class="hr-num">${marks.map((x) => num(x, y.t(x.t) - 6, deg(x.t))).join('')}</g>
+        <g class="hr-num hr-sub">${marks.filter((x) => x.f != null && Math.round(toUnit(x.f)) !== Math.round(toUnit(x.t))).map((x) => num(x, y.t(x.f) + 14, deg(x.f))).join('')}</g>
+        ${gusts.length ? `<path class="hr-area" d="${line('g', y.g)}L${hrX(gusts.at(-1).hour)} ${HR.gust[1]}L${hrX(gusts[0].hour)} ${HR.gust[1]}Z"/>
+        <path class="hr-line hr-g" d="${line('g', y.g)}"/>
+        <g class="hr-num">${marks.filter((x) => x.g != null).map((x) => num(x, y.g(x.g) - 6, windNum(x.g))).join('')}</g>` : ''}
+        ${snowing ? `<line class="hr-base" x1="0" x2="${HR.w}" y1="${HR.snow[1]}" y2="${HR.snow[1]}"/>
+        ${hours.filter((x) => x.s >= 0.005).map((x) => {
+          const top = Math.min(y.s(x.s), HR.snow[1] - 1.5);
+          const tall = HR.snow[1] - top;
+          const c = Math.min(4, tall);
+          return `<path class="hr-bar" d="M${x.hour * HR.step + 1.5} ${HR.snow[1]}v${(c - tall).toFixed(1)}q0 ${-c} ${c} ${-c}h${12 - 2 * c}q${c} 0 ${c} ${c}v${(tall - c).toFixed(1)}z"/>`;
+        }).join('')}` : ''}
+        ${now ? `<rect class="hr-past" x="0" y="0" width="${now * HR.step}" height="${bottom - 16}"/>` : ''}
+        <text class="hr-title" x="4" y="11">Temperature, ${unitLabel()}</text>
+        ${gusts.length ? `<text class="hr-title" x="4" y="${HR.gust[0] - 14}">Gusts, ${windUnit()}</text>` : ''}
+        <text class="hr-title" x="4" y="${HR.snow[0] - 14}">Snow by the hour${snowing ? '' : `: ${noSnow}`}</text>
+        <line class="hr-cursor" y1="14" y2="${bottom - 15}"/>
+        <circle class="hr-dot hr-f" r="4"/><circle class="hr-dot hr-t" r="4"/><circle class="hr-dot hr-g" r="4"/>
+        <g class="hr-axis">${marks.map((x) => num(x, bottom - 3, hourName(x.hour))).join('')}</g>
+      </svg>
+    </div>`;
+}
+// The hour picked: a line through the charts, and its numbers above them (also the charts' key).
+function showHour() {
+  const el = $('#detail [data-hours]');
+  if (!el || !hourChart) return;
+  const { hours, y } = hourChart;
+  const want = state.openHour ?? (state.openDay === dayIn() ? denverHour() : 12);
+  const x = hours.reduce((a, b) => (Math.abs(b.hour - want) < Math.abs(a.hour - want) ? b : a));
+  const line = el.querySelector('.hr-cursor');
+  line.setAttribute('x1', hrX(x.hour));
+  line.setAttribute('x2', hrX(x.hour));
+  for (const [k, at] of [['t', y.t], ['f', y.t], ['g', y.g]]) {
+    const dot = el.querySelector(`.hr-dot.hr-${k}`);
+    dot.style.display = x[k] == null ? 'none' : '';
+    if (x[k] != null) { dot.setAttribute('cx', hrX(x.hour)); dot.setAttribute('cy', at(x[k])); }
+  }
+  const cells = [['t', deg(x.t), 'Temp'], ['f', deg(x.f), 'Feels like'], ['g', x.g == null ? '–' : `${windNum(x.g)} ${windUnit()}`, 'Gusts'], ['s', hourSnow(x.s), 'Snow']];
+  $('#detail .hr-read').innerHTML = `<b class="hr-when">${hourName(x.hour)}</b>${cells.map(([k, v, label]) => `<span><b>${v}</b><small><i class="hr-key hr-${k}"></i>${label}</small></span>`).join('')}`;
+  el.setAttribute('aria-valuenow', x.hour);
+  el.setAttribute('aria-valuetext', `${hourName(x.hour)}: ${cells.map(([, v, label]) => `${label} ${v}`).join(', ')}`);
+}
+function pickHour(e) {
+  const el = e.target.closest?.('[data-hours]');
+  if (!el) return;
+  const box = el.getBoundingClientRect();
+  state.openHour = Math.max(0, Math.min(23, Math.floor(((e.clientX - box.left) / box.width) * 24)));
+  showHour();
+}
 // A day's full forecast, opened by tapping it: the numbers, then the forecasters' own words for the
 // day and the night (National Weather Service, as written).
-function dayMore(d) {
+function dayMore(r, d) {
   if (!d) return '';
   const facts = [
     ['High / low', `${deg(d.hi)} / ${deg(d.lo)}`],
@@ -949,8 +1079,9 @@ function dayMore(d) {
   return `
     <div class="day-more">
       <p class="dm-head"><b>${esc(longDay(d.date))}</b> <span class="muted">${esc(d.sky ?? d.night ?? '')}</span></p>
+      ${hourlyBlock(r, d)}
       <dl class="dm-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
-      ${d.feel != null || d.gust != null ? '<p class="source">Feels like and gusts: mid-mountain, 9 am–4 pm. Top lifts and ridges are often colder and windier.</p>' : ''}
+      ${d.feel != null || d.gust != null ? '<p class="source">The hours, feels like and gusts are for mid-mountain; the last two take the worst of 9 am–4 pm. Top lifts and ridges are often colder and windier. High and low are the Weather Service’s, often nearer the base.</p>' : ''}
       ${words.length ? `${words.map(([k, t]) => `<p class="dm-words"><b>${k}</b> ${esc(t)}</p>`).join('')}
       <p class="source">National Weather Service forecast, as written${state.unit === 'C' || metric() ? ' (in °F, inches and mph)' : ''}</p>` : ''}
     </div>`;
@@ -963,7 +1094,9 @@ function renderDetail(r) {
   const fav = state.favs.has(r.id);
   const stat = (num, label, sub = '') => `<div class="stat"><b>${num}</b><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
 
+  if (f) loadHours(r); // (ready by the time a day is tapped)
   const bars = f ? `
+    <div class="season-title"><h3 class="section" data-nojump>Next 7 days</h3><button type="button" class="hr-open" data-hourly aria-expanded="${Boolean(state.openDay)}">Hourly</button></div>
     <div class="days">${f.days.map((d) => {
       const w = dayWind(d);
       return `
@@ -978,9 +1111,9 @@ function renderDetail(r) {
       </button>`;
     }).join('')}
     </div>
-    ${dayMore(f.days.find((d) => d.date === state.openDay))}
+    ${dayMore(r, f.days.find((d) => d.date === state.openDay))}
     ${f.week2 ? `<p class="week2"><b>Days 8–14</b> about ${inches(f.week2.mid)} more${rangeText(f.week2.range) ? ` <span class="muted">(${rangeText(f.week2.range)})</span>` : ''}${stormy(r) ? ' · <span class="stormy-note">stormy pattern likely</span>' : ''}</p>` : ''}
-    <p class="fine">${unitLabel()} · ${f.days.some((d) => d.gust != null) ? `gusts in ${windUnit()}, at mid-mountain` : `wind ${windUnit()}`}${f.days.some((d) => d.uv != null) ? ' · UV at the day’s peak' : ''} · Tap a day for more</p>` : '<p class="muted">Forecast unavailable right now.</p>';
+    <p class="fine">${unitLabel()} · ${f.days.some((d) => d.gust != null) ? `gusts in ${windUnit()}, at mid-mountain` : `wind ${windUnit()}`}${f.days.some((d) => d.uv != null) ? ' · UV at the day’s peak' : ''} · Tap a day for its hours</p>` : '<p class="muted">Forecast unavailable right now.</p>';
 
   // Where every number comes from, gathered at the very bottom for anyone curious.
   const notes = [];
@@ -1138,7 +1271,7 @@ let jumpHeads = [];
 function fillJumps() {
   const nav = $('#detail .jumps');
   // (The first is the top of the page, the forecast.)
-  jumpHeads = [nav, ...document.querySelectorAll('#detail h3.section')];
+  jumpHeads = [nav, ...document.querySelectorAll('#detail h3.section:not([data-nojump])')];
   nav.innerHTML = jumpHeads.map((h, k) => {
     const name = k ? h.firstChild.textContent.trim() : 'Forecast';
     return `<button type="button" data-jump="${k}">${esc(JUMP_NAMES[name] ?? name)}</button>`;
@@ -2334,7 +2467,7 @@ function render() {
   if (state.selected && !overview && !r) state.selected = null; // (a shared link to a resort that's gone)
   const open = Boolean(r) || overview;
   // A forecast day opened in one resort's page closes when you go elsewhere.
-  if (state.selected !== lastSelected) state.openDay = null;
+  if (state.selected !== lastSelected) state.openDay = state.openHour = null;
   lastSelected = state.selected;
   syncRoute();
   $('#list').hidden = open;
@@ -2352,7 +2485,7 @@ function render() {
     $('.foot').hidden = true; // (the sources are each area's: see footText)
   } else {
     if (overview) renderOverview();
-    else if (r) renderDetail(r);
+    else if (r) { renderDetail(r); showHour(); }
     else renderList();
     renderHeadline();
   }
@@ -2480,6 +2613,18 @@ function snapSheet(velocity) {
   setSheet(names[i]);
 }
 
+// The hourly charts: tap or drag across to read an hour (arrow keys too).
+$('#detail').addEventListener('pointerdown', pickHour);
+$('#detail').addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' || e.buttons) pickHour(e); });
+$('#detail').addEventListener('keydown', (e) => {
+  const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+  if (!step || !e.target.closest('[data-hours]')) return;
+  e.preventDefault();
+  e.stopPropagation();
+  state.openHour = Math.max(0, Math.min(23, Number(e.target.getAttribute('aria-valuenow')) + step));
+  showHour();
+});
+
 // Swipes on the sheet's content (phones):
 //  - up while the sheet isn't full: pulls the sheet up first (then the content scrolls as usual);
 //  - down while the content is at its top: pulls the sheet down instead of bouncing;
@@ -2503,7 +2648,7 @@ bodyEl.addEventListener('touchmove', (e) => {
     // (Sideways swipes on things that scroll sideways themselves, like the cams strip, are theirs.)
     if (reorder || press) { swipe = null; return; } // reordering (or about to), not a swipe
     if (Math.abs(dx) > Math.abs(dy) * 1.4 && e.target.closest('.cams')) swipe.mode = 'scroll';
-    else if (Math.abs(dx) > Math.abs(dy) * 1.4 && !e.target.closest('select, input, .chart')) swipe.mode = 'side';
+    else if (Math.abs(dx) > Math.abs(dy) * 1.4 && !e.target.closest('select, input, .chart, .hr-chart, .hr-read')) swipe.mode = 'side';
     else if (!WIDE.matches && ((dy > 0 && bodyEl.scrollTop <= 0) || (dy < 0 && state.sheet !== 'full'))) swipe.mode = 'sheet';
     else swipe.mode = 'scroll';
   }
@@ -3236,6 +3381,14 @@ document.addEventListener('click', (e) => {
   if (tv) {
     state.tempView = tv.dataset.tempView;
     write('cs:tempView', state.tempView);
+    return render();
+  }
+  if (t.closest('[data-hourly]')) {
+    // (Today's, or tomorrow's once the evening's here.)
+    const days = state.data.resorts.find((x) => x.id === state.selected)?.forecast?.days ?? [];
+    const today = days.findIndex((x) => x.date === dayIn());
+    state.openDay = state.openDay ? null : (days[today + (denverHour() >= 20 ? 1 : 0)] ?? days[0])?.date ?? null;
+    state.openHour = null;
     return render();
   }
   const dayBtn = t.closest('[data-day]');

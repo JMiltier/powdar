@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { blendForecast, mountainDays, windChill, buildReport, durationHours, nwsSnowHours, parseCsc, seasonOf, spread, fullSpread, statusFor, withMountainSize, CSC_FEED } from '../src/report.js';
+import { blendForecast, mountainDays, mountainHours, hourlyChart, windChill, buildReport, durationHours, nwsSnowHours, parseCsc, seasonOf, spread, fullSpread, statusFor, withMountainSize, CSC_FEED } from '../src/report.js';
 import { MODELS, snowHours, snowRatio } from '../src/models.js';
 import { RESORTS } from '../src/resorts.js';
 
@@ -446,16 +446,43 @@ test('mountainDays: how cold and windy the ski day is, from its worst hours, not
     wind_speed_10m: Array.from({ length: hours }, (_, h) => (h < 9 || h >= 16 ? 60 : wind)),
     ...(gust == null ? {} : { wind_gusts_10m: Array.from({ length: hours }, (_, h) => (h < 9 || h >= 16 ? 90 : gust)) }),
   } });
-  const day = mountainDays([loc(-15, 16, 31), loc(-15, 16, 31), loc(-15, 16, null), null]).get('2026-12-26');
+  const day = mountainDays(mountainHours([loc(-15, 16, 31), loc(-15, 16, 31), loc(-15, 16, null), null])).get('2026-12-26');
   assert.deepEqual(day, { feel: -14, gust: 31 }); // 5 °F and 16 mph
   // Part of a day isn't the day; no models, nothing claimed.
-  assert.deepEqual(mountainDays([loc(-15, 16, 31, 12)]).get('2026-12-26'), { feel: null, gust: null });
-  assert.equal(mountainDays([null, null]).size, 0);
+  assert.deepEqual(mountainDays(mountainHours([loc(-15, 16, 31, 12)])).get('2026-12-26'), { feel: null, gust: null });
+  assert.equal(mountainDays(mountainHours([null, null])).size, 0);
+});
+
+test('hourlyChart: a day’s hours add up to its column, and agree with its feel and gusts', () => {
+  const HOUR = 3_600_000;
+  const from = Date.parse('2026-12-26T00:00:00-07:00');
+  const loc = { hourly: {
+    time: Array.from({ length: 48 }, (_, h) => (from + h * HOUR) / 1000),
+    temperature_2m: Array.from({ length: 48 }, (_, h) => -10 + (h % 24) / 4),
+    wind_speed_10m: Array(48).fill(16), wind_gusts_10m: Array.from({ length: 48 }, (_, h) => 20 + (h % 24)), cloud_cover: Array(48).fill(80),
+  } };
+  const snow = (start, end, v) => ({ hours: Array.from({ length: 48 }, (_, h) => ({ t: from + h * HOUR, v: h >= start && h < end ? v : 0 })) });
+  const days = [{ date: '2026-12-26', snow: 3 }, { date: '2026-12-27', snow: 0.4 }, { date: '2026-12-28', snow: 1 }];
+  const hours = mountainHours([loc]);
+  const h = hourlyChart(hours, [snow(6, 12, 1), snow(9, 12, 0.5), { hours: [] }], days);
+  assert.equal(h.from, from);
+  assert.equal(h.t.length, 48); // (nothing for a day the models don't reach)
+  assert.ok(Math.abs(h.s.slice(0, 24).reduce((a, b) => a + b, 0) - 3) < 0.02);
+  assert.equal(h.s[5], 0);
+  assert.ok(h.s[10] > h.s[7] && h.s[7] > 0); // both sources call for 10 am, one for 7
+  assert.deepEqual(h.s.slice(24), Array(24).fill(null)); // snow no source times: not guessed at
+  const day = mountainDays(hours).get('2026-12-26');
+  assert.equal(Math.min(...h.f.slice(9, 16)), day.feel);
+  assert.equal(Math.max(...h.g.slice(9, 16)), day.gust);
+  assert.equal(hourlyChart(mountainHours([null]), [snow(0, 5, 1)], days), null);
 });
 
 test('windChill matches the Weather Service’s chart, and leaves mild or calm air alone', () => {
   assert.equal(Math.round(windChill(5, 15)), -13);
   assert.equal(Math.round(windChill(0, 30)), -26);
-  assert.equal(windChill(20, 2), 20);
+  assert.equal(windChill(20, 0), 20);
+  // A breeze crossing 3 mph moves it smoothly, not by 6° at once.
+  assert.ok(Math.abs(windChill(4, 2.99) - windChill(4, 3.01)) < 0.1);
+  assert.ok(windChill(20, 2) < 20 && windChill(20, 2) > windChill(20, 3));
   assert.equal(windChill(55, 20), 55);
 });

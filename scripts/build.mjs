@@ -41,10 +41,10 @@ async function published(file) {
 }
 const liveCo = (process.env.LIVE_URL || DATA_BRANCH) ? await published('data/co.json') : null;
 // (Not when the saved forecast predates a field the app now reads: then it's fetched fresh.)
-const hasFeel = (d) => Boolean(d?.resorts?.some((r) => r.forecast?.days?.some((x) => 'feel' in x)));
+const hasHours = (d) => Boolean(d?.resorts?.some((r) => r.forecast?.hours));
 const currentShape = (d) => d?.resorts?.every((r) => !r.forecast || (r.forecast.pastDays && 'hourly' in r.forecast && 'past' in r.forecast && r.forecast.method === FORECAST_METHOD))
   && d.resorts.some((r) => r.forecast?.days?.some((x) => x.detail || x.nightDetail))
-  && hasFeel(d)
+  && hasHours(d)
   // Ensembles there, or tried within the hour (so a failing ensemble service doesn't mean refetching
   // every model on every run).
   && (d.ensemble?.byId || Date.now() - Date.parse(d.sources?.ensembleTriedAt ?? 0) < 3_600_000);
@@ -129,7 +129,7 @@ async function buildArea(code) {
     const prev = await published(file);
     const age = Date.now() - Date.parse(prev?.sources?.modelsAt ?? 0);
     // (Forecasts from before the hour-by-hour estimate and report-time past totals were added are refetched.)
-    const skip = Boolean(prev && age < 2 * 3_600_000 && hasFeel(prev) && prev.resorts?.every((r) => !r.forecast || ('hourly' in r.forecast && 'past' in r.forecast && r.forecast.method === FORECAST_METHOD)));
+    const skip = Boolean(prev && age < 2 * 3_600_000 && hasHours(prev) && prev.resorts?.every((r) => !r.forecast || ('hourly' in r.forecast && 'past' in r.forecast && r.forecast.method === FORECAST_METHOD)));
     const rep = await buildReport({
       now: buildNow,
       region: R, log: (msg) => console.warn(`${R.name}: ${msg}`), skipModels: skip,
@@ -173,7 +173,12 @@ await mkdir(new URL('../public/data/app/', import.meta.url), { recursive: true }
 for (const code of Object.keys(STATE_REGIONS)) {
   const name = `${code.toLowerCase()}.json`;
   const full = await readFile(new URL(`../public/data/${name}`, import.meta.url), 'utf8').then(JSON.parse).catch(() => null);
-  if (full) await writeFile(new URL(`../public/data/app/${name}`, import.meta.url), JSON.stringify(forPhones(full)));
+  if (!full) continue;
+  await writeFile(new URL(`../public/data/app/${name}`, import.meta.url), JSON.stringify(forPhones(full)));
+  // Each resort's hourly charts, in a file of its own.
+  const dir = new URL(`../public/data/app/hours/${code.toLowerCase()}/`, import.meta.url);
+  await mkdir(dir, { recursive: true });
+  for (const r of full.resorts) if (r.forecast?.hours) await writeFile(new URL(`${r.id}.json`, dir), JSON.stringify(r.forecast.hours));
 }
 
 // The snow forecast's chance areas (src/snowcast.js); the last published copy if WPC is unreachable.
