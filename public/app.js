@@ -1081,10 +1081,19 @@ function dayMore(r, d) {
       <p class="dm-head"><b>${esc(longDay(d.date))}</b> <span class="muted">${esc(d.sky ?? d.night ?? '')}</span></p>
       ${hourlyBlock(r, d)}
       <dl class="dm-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
-      ${d.feel != null || d.gust != null ? '<p class="source">The hours, feels like and gusts are for mid-mountain; the last two take the worst of 9 am–4 pm. Top lifts and ridges are often colder and windier. High and low are the Weather Service’s, often nearer the base.</p>' : ''}
+      ${d.feel != null || d.gust != null ? '<p class="source">The hours, feels like and gusts are for mid-mountain; the day’s feels like is its warmest and coldest from 9 am to 4 pm, and its gusts the strongest. Top lifts and ridges are often colder and windier. High and low are the Weather Service’s, often nearer the base.</p>' : ''}
       ${words.length ? `${words.map(([k, t]) => `<p class="dm-words"><b>${k}</b> ${esc(t)}</p>`).join('')}
       <p class="source">National Weather Service forecast, as written${state.unit === 'C' || metric() ? ' (in °F, inches and mph)' : ''}</p>` : ''}
     </div>`;
+}
+
+// How warm and how cold a ski day feels, one line in its column.
+function feelText(d) {
+  if (d.feel == null) return '<span class="day-feel">&nbsp;</span>';
+  const hi = d.feelHi ?? d.feel;
+  const num = (f) => deg(f).replace('°', ''); // (the row's label has the unit: two negative double digits need the room)
+  const one = deg(hi) === deg(d.feel);
+  return `<span class="day-feel${hi <= 0 ? ' bitter' : ''}" title="With the wind, feels like ${one ? deg(hi) : `${deg(d.feel)} to ${deg(hi)}`} at mid-mountain, 9 am to 4 pm">${num(hi)}${one ? '' : `/${num(d.feel)}`}</span>`;
 }
 
 function renderDetail(r) {
@@ -1095,16 +1104,18 @@ function renderDetail(r) {
   const stat = (num, label, sub = '') => `<div class="stat"><b>${num}</b><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
 
   if (f) loadHours(r); // (ready by the time a day is tapped)
+  // (Labelled once for the whole row: two negative double-digit numbers leave no room for the word.)
+  const feels = f?.days.some((d) => d.feel != null);
   const bars = f ? `
     <div class="season-title"><h3 class="section" data-nojump>Next 7 days</h3><button type="button" class="hr-open" data-hourly aria-expanded="${Boolean(state.openDay)}">Hourly</button></div>
-    <div class="days">${f.days.map((d) => {
+    <div class="days">${f.days.map((d, i) => {
       const w = dayWind(d);
       return `
       <button type="button" class="day${d.snow >= 1 ? ' has-snow' : ''}" data-day="${esc(d.date)}" aria-expanded="${state.openDay === d.date}" aria-label="${esc(longDay(d.date))}: full forecast">
         <span class="day-name">${weekday(d.date, today)}</span>
         <span class="day-sky" title="${esc(d.sky ?? d.night ?? '')}">${weatherIcon(d.sky ?? d.night) || '&nbsp;'}</span>
         <span class="day-temp">${deg(d.hi)}<i>${deg(d.lo)}</i></span>
-        ${d.feel != null ? `<span class="day-feel${d.feel <= 0 ? ' bitter' : ''}" title="With the wind, feels as cold as ${deg(d.feel)} at mid-mountain">feels ${deg(d.feel)}</span>` : ''}
+        ${feels ? `<span class="feel-label">${i ? '' : `Feels like ${unitLabel()}`}</span>${feelText(d)}` : ''}
         <span class="day-wind${w.windy ? ' windy' : ''}" title="Wind: ${esc(w.text)}">${esc(w.short) || '&nbsp;'}</span>
         ${d.uv != null ? `<span class="day-uv uv-${uvLevel(d.uv)}" title="UV index ${d.uv} (${UV_WORDS[uvLevel(d.uv)]})">UV ${d.uv}</span>` : ''}
         <span class="day-snow">${d.snow > 0 ? inches(d.snow) : ''}</span>

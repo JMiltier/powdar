@@ -47,7 +47,7 @@ const localHour = (ms) => Number(new Intl.DateTimeFormat('en-US', { timeZone: TZ
 // before `ms`: the estimates are reckoned to it too, so every number on the map covers the same hours.
 export const REPORT_HOUR = 7;
 // How forecasts are made: published ones made another way are remade, not reused (scripts/build.mjs).
-export const FORECAST_METHOD = 5; // 5: hourly temperatures without the models that run cold at night; 4: the next 3 days' range is every source, lowest to highest; 2: the cautious correction, NOAA's Blend unscaled, the scorecard's weights; 3: report days (+1d, +3d)
+export const FORECAST_METHOD = 6; // 6: each day's warmest feels-like too; 5: hourly temperatures without the models that run cold at night; 4: the next 3 days' range is every source, lowest to highest; 2: the cautious correction, NOAA's Blend unscaled, the scorecard's weights; 3: report days (+1d, +3d)
 export function reportAnchor(ms) {
   let t = Math.floor(ms / 3_600_000) * 3_600_000;
   for (let i = 0; i < 26 && localHour(t) !== REPORT_HOUR; i++) t -= 3_600_000;
@@ -240,8 +240,8 @@ export function mountainHours(locs, models = []) {
   }));
 }
 
-// What a ski day is like at mid-mountain, by local date, from those hours, 9 am to 4 pm: feel, the
-// coldest it feels (°F), and gust, the strongest gust (mph). The Weather Service's high and low are for
+// What a ski day is like at mid-mountain, by local date, from those hours, 9 am to 4 pm: feel and
+// feelHi, the coldest and warmest it feels (°F), and gust, the strongest gust (mph). The Weather Service's high and low are for
 // a point often near the base, and its wind is the steady speed, so a bitter, gusty day up top can read
 // as a mild one.
 // Checked against six mountain-pass stations in Colorado, Dec 21–28 2026: feel within about 5° both a
@@ -260,7 +260,7 @@ export function mountainDays(hours) {
   }
   // (Only days the forecast covers right through: a few morning hours aren't the day.)
   const whole = (a, pick) => (a.length >= 7 ? Math.round(pick(...a)) : null);
-  return new Map([...days].map(([date, d]) => [date, { feel: whole(d.feels, Math.min), gust: whole(d.gusts, Math.max) }]));
+  return new Map([...days].map(([date, d]) => [date, { feel: whole(d.feels, Math.min), feelHi: whole(d.feels, Math.max), gust: whole(d.gusts, Math.max) }]));
 }
 
 // The hourly charts on a resort's page: those hours for the forecast's days, with the snow in each.

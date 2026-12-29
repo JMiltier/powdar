@@ -242,7 +242,7 @@ h1 { margin: 0; font-size: 1.2rem; letter-spacing: -0.2px; white-space: nowrap; 
 .fallen b { color: var(--text); font-weight: 650; }
 
 /* Seven days: name, sky, high/low, and the snow (a soft blue chip on snowy days). */
-.days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin: 4px 0 10px; }
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 4px 0 10px; }
 .day { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; border-radius: 12px; }
 .day.has-snow { background: color-mix(in srgb, var(--snow) 10%, transparent); }
 .day-snow { font-size: 0.74rem; font-weight: 800; color: var(--snow); min-height: 1.05rem; }
@@ -1003,9 +1003,11 @@ body.reordering, body.reordering * { user-select: none; cursor: grabbing; }
 .day-wind { font-weight: 700; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .day-wind.windy { color: #c2410c; }
 :root[data-theme="dark"] .day-wind.windy { color: #fb923c; }
-/* How cold the ski day feels with the wind; at 0 °F and under it stands out. */
+/* The warmest and coldest a ski day feels with the wind; one that never gets above 0 °F stands out. */
 .day-feel, .day-wind { font-size: min(0.62rem, 2.55vw); }
 .day-feel { font-weight: 650; color: var(--muted); white-space: nowrap; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+/* The row's one label, over the first day's numbers (the other days keep its space). */
+.feel-label { align-self: flex-start; width: 0; height: 12px; margin: 2px 0 -2px 5px; font-size: min(0.56rem, 2.3vw); line-height: 12px; font-weight: 650; color: var(--muted); white-space: nowrap; position: relative; z-index: 1; }
 .day-feel.bitter { color: #1d4ed8; font-weight: 750; }
 :root[data-theme="dark"] .day-feel.bitter { color: #93c5fd; }
 .day-more { margin: -4px 0 12px; padding: 10px 12px; border-radius: 14px; background: var(--accent-soft); }

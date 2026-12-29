@@ -447,9 +447,9 @@ test('mountainDays: how cold and windy the ski day is, from its worst hours, not
     ...(gust == null ? {} : { wind_gusts_10m: Array.from({ length: hours }, (_, h) => (h < 9 || h >= 16 ? 90 : gust)) }),
   } });
   const day = mountainDays(mountainHours([loc(-15, 16, 31), loc(-15, 16, 31), loc(-15, 16, null), null])).get('2026-12-26');
-  assert.deepEqual(day, { feel: -14, gust: 31 }); // 5 °F and 16 mph
+  assert.deepEqual(day, { feel: -14, feelHi: 0, gust: 31 }); // 5 °F, then 16 °F, and 16 mph
   // Part of a day isn't the day; no models, nothing claimed.
-  assert.deepEqual(mountainDays(mountainHours([loc(-15, 16, 31, 12)])).get('2026-12-26'), { feel: null, gust: null });
+  assert.deepEqual(mountainDays(mountainHours([loc(-15, 16, 31, 12)])).get('2026-12-26'), { feel: null, feelHi: null, gust: null });
   assert.equal(mountainDays(mountainHours([null, null])).size, 0);
 });
 
@@ -483,6 +483,8 @@ test('hourlyChart: a day’s hours add up to its column, and agree with its feel
   assert.deepEqual(h.s.slice(24), Array(24).fill(null)); // snow no source times: not guessed at
   const day = mountainDays(hours).get('2026-12-26');
   assert.equal(Math.min(...h.f.slice(9, 16)), day.feel);
+  assert.equal(Math.max(...h.f.slice(9, 16)), day.feelHi);
+  assert.ok(day.feelHi > day.feel);
   assert.equal(Math.max(...h.g.slice(9, 16)), day.gust);
   assert.equal(hourlyChart(mountainHours([null]), [snow(0, 5, 1)], days), null);
 });
