@@ -971,7 +971,7 @@ const hourSnow = (v) => {
   return n < 0.005 ? `0${unit}` : n < 0.05 ? `<0.1${unit}` : `${n.toFixed(1)}${unit}`;
 };
 // The charts share one axis, an hour every 15 units: x is the middle of the hour.
-const HR = { w: 360, step: 15, h: 286, temp: [30, 88], gust: [144, 180], arrow: 194, snow: [236, 266] };
+const HR = { w: 360, step: 15, h: 230, temp: [28, 70], gust: [120, 146], arrow: 158, snow: [190, 212] };
 const hrX = (hour) => (hour + 0.5) * HR.step;
 const hrLine = (pts) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join('');
 // The wind's direction: its 8-point name (where it comes from), and an arrow the way it blows, drawn
@@ -1033,7 +1033,7 @@ function hourlyBlock(r, d) {
         }).join('')}` : ''}
         ${now ? `<rect class="hr-past" x="0" y="0" width="${now * HR.step}" height="${bottom - 16}"/>` : ''}
         <text class="hr-title" x="4" y="11">Temperature, ${unitLabel()}</text>
-        ${gusts.length ? `<text class="hr-title" x="4" y="${HR.gust[0] - 22}">Gusts, ${windUnit()}${blowing.length ? ', and which way the wind blows' : ''}</text>` : ''}
+        ${gusts.length ? `<text class="hr-title" x="4" y="${HR.gust[0] - 20}">Gusts, ${windUnit()}${blowing.length ? ', and which way the wind blows' : ''}</text>` : ''}
         <text class="hr-title" x="4" y="${HR.snow[0] - 14}">Snow by the hour${snowing ? '' : `: ${noSnow}`}</text>
         <line class="hr-cursor" y1="14" y2="${bottom - 15}"/>
         <circle class="hr-dot hr-f" r="4"/><circle class="hr-dot hr-t" r="4"/><circle class="hr-dot hr-g" r="4"/>
@@ -1072,22 +1072,25 @@ function pickHour(e) {
 // have, then the forecasters' own words for the day and the night (National Weather Service, as written).
 function dayMore(r, d) {
   if (!d) return '';
-  const facts = [
-    ['New snow', d.snow >= 0.5 ? `${inches(d.snow)}${rangeText([d.snowLo, d.snowHi]) ? ` <small>(${esc(rangeText([d.snowLo, d.snowHi]))})</small>` : ''}` : 'None'],
-    d.pop != null || d.nightPop != null ? ['Chance of snow or rain', `${d.pop != null ? `${d.pop}%` : ''}${d.pop != null && d.nightPop != null ? ' · ' : ''}${d.nightPop != null ? `${d.nightPop}% tonight` : ''}`] : null,
-    d.wind ? ['Steady wind', `${esc(d.windDir ?? '')} ${esc(windText(d.wind))}`] : null,
-    d.nightWind ? ['Wind tonight', `${esc(d.nightWindDir ?? '')} ${esc(windText(d.nightWind))}`] : null,
-    d.uv != null ? ['UV index', `${d.uv} <small>(${UV_WORDS[uvLevel(d.uv)]})</small>`] : null,
-  ].filter(Boolean);
   const words = [d.detail && ['Day', d.detail], d.nightDetail && ['Night', d.nightDetail]].filter(Boolean);
+  const range = d.snow >= 0.5 && rangeText([d.snowLo, d.snowHi]);
+  const facts = [
+    range ? ['Snow', esc(range)] : null,
+    d.pop != null || d.nightPop != null ? ['Chance', [d.pop != null && `${d.pop}%`, d.nightPop != null && `${d.nightPop}% tonight`].filter(Boolean).join(', ')] : null,
+    // (The forecasters' words have the steady wind already.)
+    !words.length && d.wind ? ['Wind', `${esc(d.windDir ?? '')} ${esc(windText(d.wind))}`] : null,
+    d.uv != null ? ['UV', `${d.uv} ${UV_WORDS[uvLevel(d.uv)]}`] : null,
+  ].filter(Boolean);
+  const notes = [
+    d.feel != null || d.gust != null ? 'Hours, gusts and feels like (9 am to 4 pm) are for mid-mountain; ridges are often colder and windier. High and low are often nearer the base.' : '',
+    words.length ? `Day and night: National Weather Service, as written${state.unit === 'C' || metric() ? ' (°F, inches, mph)' : ''}.` : '',
+  ].filter(Boolean).join(' ');
   return `
     <div class="day-more">
-      <p class="dm-head"><b>${esc(longDay(d.date))}</b> <span class="muted">${esc(d.sky ?? d.night ?? '')}</span></p>
       ${hourlyBlock(r, d)}
-      <dl class="dm-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
-      ${d.feel != null || d.gust != null ? '<p class="source">The hours, feels like and gusts are for mid-mountain; the day’s feels like is its warmest and coldest from 9 am to 4 pm, and its gusts the strongest. Top lifts and ridges are often colder and windier. High and low are the Weather Service’s, often nearer the base.</p>' : ''}
-      ${words.length ? `${words.map(([k, t]) => `<p class="dm-words"><b>${k}</b> ${esc(t)}</p>`).join('')}
-      <p class="source">National Weather Service forecast, as written${state.unit === 'C' || metric() ? ' (in °F, inches and mph)' : ''}</p>` : ''}
+      ${facts.length ? `<dl class="dm-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt> <dd>${v}</dd></div>`).join('')}</dl>` : ''}
+      ${words.map(([k, t]) => `<p class="dm-words"><b>${k}</b> ${esc(t)}</p>`).join('')}
+      ${notes ? `<p class="source">${notes}</p>` : ''}
     </div>`;
 }
 

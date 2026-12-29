@@ -243,17 +243,16 @@ h1 { margin: 0; font-size: 1.2rem; letter-spacing: -0.2px; white-space: nowrap; 
 
 /* Seven days: name, sky, high/low, and the snow (a soft blue chip on snowy days). */
 /* The next 7 days, a row each (every row the same columns, so they line up). */
-.days { margin: 2px 0 10px; font-variant-numeric: tabular-nums; }
+.days { margin: 0 0 6px; font-variant-numeric: tabular-nums; }
 .day, .day-head { display: grid; grid-template-columns: minmax(0, 1.25fr) 28px minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1.05fr) minmax(0, 1.15fr); column-gap: 4px; align-items: center; width: 100%; padding: 0 8px; text-align: right; white-space: nowrap; }
 .no-feel .day, .no-feel .day-head { grid-template-columns: minmax(0, 1.25fr) 28px minmax(0, 2fr) minmax(0, 1.6fr) minmax(0, 1.15fr); }
-.day-head { height: 22px; font-size: min(0.7rem, 3vw); font-weight: 650; color: var(--muted); }
-.day { height: 40px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; font-size: min(0.92rem, 3.7vw); font-variant-numeric: tabular-nums; cursor: pointer; }
+.day-head { height: 18px; font-size: min(0.7rem, 3vw); font-weight: 650; color: var(--muted); }
+.day { height: 26px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: min(0.86rem, 3.6vw); font-variant-numeric: tabular-nums; cursor: pointer; }
 .day.has-snow { background: color-mix(in srgb, var(--snow) 10%, transparent); }
-.day + .day.has-snow { margin-top: 2px; }
-.day[aria-expanded="true"] { background: var(--accent-soft); border-radius: 10px 10px 0 0; }
+.day[aria-expanded="true"] { background: var(--accent-soft); border-radius: 8px 8px 0 0; }
 .day-name { text-align: left; font-weight: 650; }
 .day-sky { display: grid; place-items: center; }
-.day-sky .ic { width: 26px; height: 26px; }
+.day-sky .ic { width: 22px; height: 22px; }
 .day-pair { display: grid; grid-template-columns: 1fr 2.7em; }
 .day-pair b { font-weight: 700; }
 .day-pair i { font-style: normal; color: var(--muted); }
@@ -1009,31 +1008,29 @@ body.reordering, body.reordering * { user-select: none; cursor: grabbing; }
 :root[data-theme="dark"] .day-wind.windy { color: #fb923c; }
 /* The warmest and coldest a ski day feels with the wind; one that never gets above 0 °F stands out. */
 /* The row's one label, over the first day's numbers (the other days keep its space). */
-.day-more { margin: 0 0 8px; padding: 6px 12px 10px; border-radius: 0 0 14px 14px; background: var(--accent-soft); }
-.dm-head { margin: 0 0 6px; font-size: 0.9rem; }
-.dm-facts { margin: 0 0 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
-.dm-facts div { min-width: 0; }
-.dm-facts dt { font-size: 0.68rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-.dm-facts dd { margin: 0; font-size: 0.88rem; font-weight: 650; }
-.dm-facts small { color: var(--muted); font-weight: 500; }
-.dm-words { margin: 6px 0 0; font-size: 0.84rem; line-height: 1.4; }
-.dm-words b { display: block; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.day-more { margin: 0 0 8px; padding: 2px 10px 8px; border-radius: 0 0 12px 12px; background: var(--accent-soft); }
+.dm-facts { margin: 0 0 4px; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 0.82rem; }
+.dm-facts div { white-space: nowrap; }
+.dm-facts dt { display: inline; color: var(--muted); }
+.dm-facts dd { display: inline; margin: 0; font-weight: 650; }
+.dm-words { margin: 4px 0 0; font-size: 0.8rem; line-height: 1.35; }
+.dm-words b { font-weight: 700; }
 .day-more .source { margin: 6px 0 0; }
 
 /* Hour by hour: small charts on one clock, and the picked hour's numbers above them. */
 :root { --hr-t: #c2570c; --hr-f: #2f6fde; --hr-g: #0f8a6b; }
 :root[data-theme="dark"] { --hr-t: #d06f22; --hr-f: #5b8def; --hr-g: #1fa37f; }
-.hr-open { border: 0; border-radius: 999px; padding: 7px 14px; background: var(--accent-soft); color: var(--accent); font: inherit; font-size: 0.82rem; font-weight: 700; cursor: pointer; }
+.hr-open { border: 0; border-radius: 999px; padding: 5px 12px; background: var(--accent-soft); color: var(--accent); font: inherit; font-size: 0.82rem; font-weight: 700; cursor: pointer; }
 .hr-open[aria-expanded="true"] { background: var(--accent); color: var(--card); }
-.hr-wait { min-height: 300px; }
-.hr-read { display: grid; grid-template-columns: 1.1fr 0.8fr 1.1fr 1.2fr 1fr; gap: 4px; align-items: baseline; margin: 8px 0 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hr-wait { min-height: 270px; }
+.hr-read { display: grid; grid-template-columns: 1.1fr 0.8fr 1.1fr 1.2fr 1fr; gap: 4px; align-items: baseline; margin: 2px 0 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hr-read span { min-width: 0; }
 .hr-read b { display: block; font-size: 0.95rem; }
 .hr-read small { display: flex; align-items: center; gap: 4px; font-size: 0.7rem; color: var(--muted); }
 .hr-key { width: 9px; height: 3px; border-radius: 2px; background: currentColor; flex: none; }
 .hr-key.hr-s { height: 9px; background: var(--snow); }
 .hr-key.hr-t { background: var(--hr-t); } .hr-key.hr-f { background: var(--hr-f); } .hr-key.hr-g { background: var(--hr-g); }
-.hr-chart { touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; margin-bottom: 10px; border-radius: 8px; }
+.hr-chart { touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; margin-bottom: 6px; border-radius: 8px; }
 .hr-chart > svg { display: block; width: 100%; height: auto; }
 .hr-sky { display: grid; grid-template-columns: repeat(8, 1fr); justify-items: center; margin-bottom: 4px; }
 .hr-sky svg { width: 20px; height: 20px; display: block; }
