@@ -953,13 +953,13 @@ function loadHours(r) {
     });
   return entry;
 }
-// One day of it: [{ hour, t, f, g, c, s }], by the area's own clock.
+// One day of it: [{ hour, t, f, g, c, d, s }], by the area's own clock.
 function dayHours(h, date) {
   const f = V.dateFormat('en-CA', { timeZone: areaZone(), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
   const out = [];
   h.t.forEach((t, i) => {
     const p = Object.fromEntries(f.formatToParts(new Date(h.from + i * 3_600_000)).map((x) => [x.type, x.value]));
-    if (`${p.year}-${p.month}-${p.day}` === date && t != null) out.push({ hour: Number(p.hour), t, f: h.f[i], g: h.g[i], c: h.c[i], s: h.s[i] });
+    if (`${p.year}-${p.month}-${p.day}` === date && t != null) out.push({ hour: Number(p.hour), t, f: h.f[i], g: h.g[i], c: h.c[i], d: h.d?.[i], s: h.s[i] });
   });
   return out;
 }
@@ -971,9 +971,14 @@ const hourSnow = (v) => {
   return n < 0.005 ? `0${unit}` : n < 0.05 ? `<0.1${unit}` : `${n.toFixed(1)}${unit}`;
 };
 // The charts share one axis, an hour every 15 units: x is the middle of the hour.
-const HR = { w: 360, step: 15, h: 254, temp: [30, 88], gust: [136, 172], snow: [204, 234] };
+const HR = { w: 360, step: 15, h: 286, temp: [30, 88], gust: [144, 180], arrow: 194, snow: [236, 266] };
 const hrX = (hour) => (hour + 0.5) * HR.step;
 const hrLine = (pts) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join('');
+// The wind's direction: its 8-point name (where it comes from), and an arrow the way it blows, drawn
+// around 0,0.
+const COMPASS = [['N', 'north'], ['NE', 'northeast'], ['E', 'east'], ['SE', 'southeast'], ['S', 'south'], ['SW', 'southwest'], ['W', 'west'], ['NW', 'northwest']];
+const compass = (d) => COMPASS[Math.round(d / 45) % 8];
+const WIND_ARROW = 'M0 6V-5M-4 -1.2L0 -5.6L4 -1.2';
 let hourChart = null; // the one on the page: { hours, y } (for the readout)
 function hourlyBlock(r, d) {
   hourChart = null;
@@ -995,6 +1000,7 @@ function hourlyBlock(r, d) {
   const marks = hours.filter((x) => x.hour % 3 === 1);
   const num = (x, yy, text) => `<text x="${hrX(x.hour)}" y="${yy.toFixed(1)}">${text}</text>`;
   const gusts = hours.filter((x) => x.g != null);
+  const blowing = marks.filter((x) => x.g != null && x.d != null);
   const snowing = hours.some((x) => x.s >= 0.005);
   const sky = marks.map(({ hour }) => {
     const part = hours.filter((x) => x.hour >= hour - 1 && x.hour <= hour + 1);
@@ -1016,7 +1022,8 @@ function hourlyBlock(r, d) {
         <g class="hr-num hr-sub">${marks.filter((x) => x.f != null && Math.round(toUnit(x.f)) !== Math.round(toUnit(x.t))).map((x) => num(x, y.t(x.f) + 14, deg(x.f))).join('')}</g>
         ${gusts.length ? `<path class="hr-area" d="${line('g', y.g)}L${hrX(gusts.at(-1).hour)} ${HR.gust[1]}L${hrX(gusts[0].hour)} ${HR.gust[1]}Z"/>
         <path class="hr-line hr-g" d="${line('g', y.g)}"/>
-        <g class="hr-num">${marks.filter((x) => x.g != null).map((x) => num(x, y.g(x.g) - 6, windNum(x.g))).join('')}</g>` : ''}
+        <g class="hr-num">${marks.filter((x) => x.g != null).map((x) => num(x, y.g(x.g) - 6, windNum(x.g))).join('')}</g>
+        <g class="hr-arrows">${blowing.map((x) => `<path transform="translate(${hrX(x.hour)} ${HR.arrow}) rotate(${(x.d + 180) % 360})" d="${WIND_ARROW}"/>`).join('')}</g>` : ''}
         ${snowing ? `<line class="hr-base" x1="0" x2="${HR.w}" y1="${HR.snow[1]}" y2="${HR.snow[1]}"/>
         ${hours.filter((x) => x.s >= 0.005).map((x) => {
           const top = Math.min(y.s(x.s), HR.snow[1] - 1.5);
@@ -1026,7 +1033,7 @@ function hourlyBlock(r, d) {
         }).join('')}` : ''}
         ${now ? `<rect class="hr-past" x="0" y="0" width="${now * HR.step}" height="${bottom - 16}"/>` : ''}
         <text class="hr-title" x="4" y="11">Temperature, ${unitLabel()}</text>
-        ${gusts.length ? `<text class="hr-title" x="4" y="${HR.gust[0] - 14}">Gusts, ${windUnit()}</text>` : ''}
+        ${gusts.length ? `<text class="hr-title" x="4" y="${HR.gust[0] - 22}">Gusts, ${windUnit()}${blowing.length ? ', and which way the wind blows' : ''}</text>` : ''}
         <text class="hr-title" x="4" y="${HR.snow[0] - 14}">Snow by the hour${snowing ? '' : `: ${noSnow}`}</text>
         <line class="hr-cursor" y1="14" y2="${bottom - 15}"/>
         <circle class="hr-dot hr-f" r="4"/><circle class="hr-dot hr-t" r="4"/><circle class="hr-dot hr-g" r="4"/>
@@ -1049,10 +1056,10 @@ function showHour() {
     dot.style.display = x[k] == null ? 'none' : '';
     if (x[k] != null) { dot.setAttribute('cx', hrX(x.hour)); dot.setAttribute('cy', at(x[k])); }
   }
-  const cells = [['t', deg(x.t), 'Temp'], ['f', deg(x.f), 'Feels like'], ['g', x.g == null ? '–' : `${windNum(x.g)} ${windUnit()}`, 'Gusts'], ['s', hourSnow(x.s), 'Snow']];
+  const cells = [['t', deg(x.t), 'Temp'], ['f', deg(x.f), 'Feels like'], ['g', x.g == null ? '–' : `${windNum(x.g)} ${windUnit()}`, x.d == null || x.g == null ? 'Gusts' : `${compass(x.d)[0]} gusts`], ['s', hourSnow(x.s), 'Snow']];
   $('#detail .hr-read').innerHTML = `<b class="hr-when">${hourName(x.hour)}</b>${cells.map(([k, v, label]) => `<span><b>${v}</b><small><i class="hr-key hr-${k}"></i>${label}</small></span>`).join('')}`;
   el.setAttribute('aria-valuenow', x.hour);
-  el.setAttribute('aria-valuetext', `${hourName(x.hour)}: ${cells.map(([, v, label]) => `${label} ${v}`).join(', ')}`);
+  el.setAttribute('aria-valuetext', `${hourName(x.hour)}: ${cells.map(([k, v, label]) => (k === 'g' ? `Gusts ${v}${x.d == null || x.g == null ? '' : ` from the ${compass(x.d)[1]}`}` : `${label} ${v}`)).join(', ')}`);
 }
 function pickHour(e) {
   const el = e.target.closest?.('[data-hours]');
@@ -1061,14 +1068,11 @@ function pickHour(e) {
   state.openHour = Math.max(0, Math.min(23, Math.floor(((e.clientX - box.left) / box.width) * 24)));
   showHour();
 }
-// A day's full forecast, opened by tapping it: the numbers, then the forecasters' own words for the
-// day and the night (National Weather Service, as written).
+// A day's full forecast, opened by tapping its row: the hours, the numbers the row doesn't
+// have, then the forecasters' own words for the day and the night (National Weather Service, as written).
 function dayMore(r, d) {
   if (!d) return '';
   const facts = [
-    ['High / low', `${deg(d.hi)} / ${deg(d.lo)}`],
-    d.feel != null ? ['Feels as cold as', deg(d.feel)] : null,
-    d.gust != null ? ['Gusts up to', `${windNum(d.gust)} ${windUnit()}`] : null,
     ['New snow', d.snow >= 0.5 ? `${inches(d.snow)}${rangeText([d.snowLo, d.snowHi]) ? ` <small>(${esc(rangeText([d.snowLo, d.snowHi]))})</small>` : ''}` : 'None'],
     d.pop != null || d.nightPop != null ? ['Chance of snow or rain', `${d.pop != null ? `${d.pop}%` : ''}${d.pop != null && d.nightPop != null ? ' · ' : ''}${d.nightPop != null ? `${d.nightPop}% tonight` : ''}`] : null,
     d.wind ? ['Steady wind', `${esc(d.windDir ?? '')} ${esc(windText(d.wind))}`] : null,
@@ -1087,13 +1091,40 @@ function dayMore(r, d) {
     </div>`;
 }
 
-// How warm and how cold a ski day feels, one line in its column.
-function feelText(d) {
-  if (d.feel == null) return '<span class="day-feel">&nbsp;</span>';
-  const hi = d.feelHi ?? d.feel;
-  const num = (f) => deg(f).replace('°', ''); // (the row's label has the unit: two negative double digits need the room)
-  const one = deg(hi) === deg(d.feel);
-  return `<span class="day-feel${hi <= 0 ? ' bitter' : ''}" title="With the wind, feels like ${one ? deg(hi) : `${deg(d.feel)} to ${deg(hi)}`} at mid-mountain, 9 am to 4 pm">${num(hi)}${one ? '' : `/${num(d.feel)}`}</span>`;
+// The strongest sun of the week, when it's enough to burn (each day's is in its details).
+function uvNote(days) {
+  const top = days.reduce((a, d) => ((d.uv ?? 0) > (a?.uv ?? 5) ? d : a), null);
+  return top ? ` · <b class="uv-note">UV up to ${top.uv} (${UV_WORDS[uvLevel(top.uv)]})</b>` : '';
+}
+// The next 7 days, a row each: high and low, how warm and how cold the ski day feels, gusts and new snow.
+// The open day's hours follow its own row.
+function dayRows(r, f, today) {
+  const pair = (hi, lo) => `<b>${deg(hi)}</b><i>${lo == null || deg(lo) === deg(hi) ? '' : deg(lo)}</i>`;
+  const feels = f.days.some((d) => d.feel != null);
+  const gusty = f.days.some((d) => d.gust != null);
+  const row = (d) => {
+    const w = dayWind(d);
+    const wind = gusty ? (d.gust == null ? '–' : windNum(d.gust)) : esc(w.short) || '–';
+    const hi = d.feelHi ?? d.feel;
+    const feel = d.feel == null ? null : deg(hi) === deg(d.feel) ? deg(hi) : `${deg(d.feel)} to ${deg(hi)}`;
+    const snow = d.snow > 0 ? inches(d.snow) : '';
+    const say = [d.sky ?? d.night, `high ${deg(d.hi)}, low ${deg(d.lo)}`, feel && `feels like ${feel}`, w.text && `wind ${w.text}`, snow ? `${snow} of snow` : 'no snow'].filter(Boolean).join(', ');
+    const open = state.openDay === d.date;
+    return `
+      <button type="button" class="day${d.snow >= 1 ? ' has-snow' : ''}" data-day="${esc(d.date)}" aria-expanded="${open}" aria-label="${esc(`${longDay(d.date)}: ${say}`)}">
+        <span class="day-name">${weekday(d.date, today)}</span>
+        <span class="day-sky" title="${esc(d.sky ?? d.night ?? '')}">${weatherIcon(d.sky ?? d.night) || ''}</span>
+        <span class="day-pair">${pair(d.hi, d.lo)}</span>
+        ${feels ? `<span class="day-pair day-feel">${d.feel == null ? '<b>–</b><i></i>' : pair(hi, d.feel)}</span>` : ''}
+        <span class="day-wind${w.windy ? ' windy' : ''}">${wind}</span>
+        <span class="day-snow">${snow}</span>
+      </button>
+      ${open ? dayMore(r, d) : ''}`;
+  };
+  return `<div class="days${feels ? '' : ' no-feel'}">
+      <div class="day-head" aria-hidden="true"><span></span><span></span><span>High / low</span>${feels ? '<span>Feels like</span>' : ''}<span>${gusty ? 'Gusts' : 'Wind'}</span><span>Snow</span></div>
+      ${f.days.map(row).join('')}
+    </div>`;
 }
 
 function renderDetail(r) {
@@ -1104,27 +1135,11 @@ function renderDetail(r) {
   const stat = (num, label, sub = '') => `<div class="stat"><b>${num}</b><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
 
   if (f) loadHours(r); // (ready by the time a day is tapped)
-  // (Labelled once for the whole row: two negative double-digit numbers leave no room for the word.)
-  const feels = f?.days.some((d) => d.feel != null);
   const bars = f ? `
     <div class="season-title"><h3 class="section" data-nojump>Next 7 days</h3><button type="button" class="hr-open" data-hourly aria-expanded="${Boolean(state.openDay)}">Hourly</button></div>
-    <div class="days">${f.days.map((d, i) => {
-      const w = dayWind(d);
-      return `
-      <button type="button" class="day${d.snow >= 1 ? ' has-snow' : ''}" data-day="${esc(d.date)}" aria-expanded="${state.openDay === d.date}" aria-label="${esc(longDay(d.date))}: full forecast">
-        <span class="day-name">${weekday(d.date, today)}</span>
-        <span class="day-sky" title="${esc(d.sky ?? d.night ?? '')}">${weatherIcon(d.sky ?? d.night) || '&nbsp;'}</span>
-        <span class="day-temp">${deg(d.hi)}<i>${deg(d.lo)}</i></span>
-        ${feels ? `<span class="feel-label">${i ? '' : `Feels like ${unitLabel()}`}</span>${feelText(d)}` : ''}
-        <span class="day-wind${w.windy ? ' windy' : ''}" title="Wind: ${esc(w.text)}">${esc(w.short) || '&nbsp;'}</span>
-        ${d.uv != null ? `<span class="day-uv uv-${uvLevel(d.uv)}" title="UV index ${d.uv} (${UV_WORDS[uvLevel(d.uv)]})">UV ${d.uv}</span>` : ''}
-        <span class="day-snow">${d.snow > 0 ? inches(d.snow) : ''}</span>
-      </button>`;
-    }).join('')}
-    </div>
-    ${dayMore(r, f.days.find((d) => d.date === state.openDay))}
+    ${dayRows(r, f, today)}
     ${f.week2 ? `<p class="week2"><b>Days 8–14</b> about ${inches(f.week2.mid)} more${rangeText(f.week2.range) ? ` <span class="muted">(${rangeText(f.week2.range)})</span>` : ''}${stormy(r) ? ' · <span class="stormy-note">stormy pattern likely</span>' : ''}</p>` : ''}
-    <p class="fine">${unitLabel()} · ${f.days.some((d) => d.gust != null) ? `gusts in ${windUnit()}, at mid-mountain` : `wind ${windUnit()}`}${f.days.some((d) => d.uv != null) ? ' · UV at the day’s peak' : ''} · Tap a day for its hours</p>` : '<p class="muted">Forecast unavailable right now.</p>';
+    <p class="fine">${unitLabel()} · ${f.days.some((d) => d.gust != null) ? `gusts in ${windUnit()}, at mid-mountain` : `wind ${windUnit()}`}${uvNote(f.days)} · Tap a day for its hours</p>` : '<p class="muted">Forecast unavailable right now.</p>';
 
   // Where every number comes from, gathered at the very bottom for anyone curious.
   const notes = [];
@@ -3404,8 +3419,14 @@ document.addEventListener('click', (e) => {
   }
   const dayBtn = t.closest('[data-day]');
   if (dayBtn) {
-    state.openDay = state.openDay === dayBtn.dataset.day ? null : dayBtn.dataset.day;
-    return render();
+    const date = dayBtn.dataset.day;
+    const was = dayBtn.getBoundingClientRect().top;
+    state.openDay = state.openDay === date ? null : date;
+    render();
+    // (Its row stays under the finger when an open day above it closes.)
+    const now = $(`#detail [data-day="${date}"]`)?.getBoundingClientRect().top;
+    if (now != null) $('#sheet-body').scrollTop += now - was;
+    return;
   }
   const star = t.closest('[data-fav]');
   if (star) {

@@ -50,7 +50,7 @@ export function modelUrl(model, resorts, days, tz = 'America/Denver') {
     elevation: resorts.map((r) => Math.round(r.elev * FT_TO_M)).join(','),
     // (Sunshine, cloud and gusts too: for how the snow surface bakes, refreezes and blows around. Wind
     // and gusts also for how cold and windy a ski day feels: mountainDays in report.js.)
-    hourly: 'temperature_2m,precipitation,shortwave_radiation,cloud_cover,wind_speed_10m,wind_gusts_10m',
+    hourly: 'temperature_2m,precipitation,shortwave_radiation,cloud_cover,wind_speed_10m,wind_gusts_10m,wind_direction_10m',
     wind_speed_unit: 'mph',
     models: model,
     forecast_days: String(days),

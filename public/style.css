@@ -242,13 +242,24 @@ h1 { margin: 0; font-size: 1.2rem; letter-spacing: -0.2px; white-space: nowrap; 
 .fallen b { color: var(--text); font-weight: 650; }
 
 /* Seven days: name, sky, high/low, and the snow (a soft blue chip on snowy days). */
-.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 4px 0 10px; }
-.day { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; border-radius: 12px; }
+/* The next 7 days, a row each (every row the same columns, so they line up). */
+.days { margin: 2px 0 10px; font-variant-numeric: tabular-nums; }
+.day, .day-head { display: grid; grid-template-columns: minmax(0, 1.25fr) 28px minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1.05fr) minmax(0, 1.15fr); column-gap: 4px; align-items: center; width: 100%; padding: 0 8px; text-align: right; white-space: nowrap; }
+.no-feel .day, .no-feel .day-head { grid-template-columns: minmax(0, 1.25fr) 28px minmax(0, 2fr) minmax(0, 1.6fr) minmax(0, 1.15fr); }
+.day-head { height: 22px; font-size: min(0.7rem, 3vw); font-weight: 650; color: var(--muted); }
+.day { height: 40px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; font-size: min(0.92rem, 3.7vw); font-variant-numeric: tabular-nums; cursor: pointer; }
 .day.has-snow { background: color-mix(in srgb, var(--snow) 10%, transparent); }
-.day-snow { font-size: 0.74rem; font-weight: 800; color: var(--snow); min-height: 1.05rem; }
-.day-name { font-size: 0.72rem; font-weight: 650; }
-.day-temp { font-size: 0.68rem; color: var(--muted); }
-.day-temp i { font-style: normal; opacity: 0.7; margin-left: 2px; }
+.day + .day.has-snow { margin-top: 2px; }
+.day[aria-expanded="true"] { background: var(--accent-soft); border-radius: 10px 10px 0 0; }
+.day-name { text-align: left; font-weight: 650; }
+.day-sky { display: grid; place-items: center; }
+.day-sky .ic { width: 26px; height: 26px; }
+.day-pair { display: grid; grid-template-columns: 1fr 2.7em; }
+.day-pair b { font-weight: 700; }
+.day-pair i { font-style: normal; color: var(--muted); }
+.day-feel b { color: var(--hr-f); }
+.day-snow { font-weight: 800; color: var(--snow); }
+.uv-note { font-weight: 700; color: var(--text); }
 
 .detail-title h2 a { color: inherit; text-decoration: none; }
 .ext { font-size: 0.85rem; color: var(--accent); margin-left: 5px; vertical-align: 2px; }
@@ -266,7 +277,6 @@ h1 { margin: 0; font-size: 1.2rem; letter-spacing: -0.2px; white-space: nowrap; 
 }
 .meter i::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--pct); background: var(--open); border-radius: 4px; }
 .message { margin: 4px 2px 10px; padding: 10px 12px; border-radius: 12px; background: var(--bg); font-size: 0.82rem; color: var(--muted); white-space: pre-line; }
-.day-sky { font-size: 0.95rem; line-height: 1.2; min-height: 1.2rem; }
 .week2 { margin: 0 2px 12px; font-size: 0.82rem; color: var(--muted); }
 .week2 b { color: var(--text); }
 .weather { list-style: none; margin: 0 0 6px; padding: 0; font-size: 0.86rem; }
@@ -657,14 +667,12 @@ h1 { margin: 0; font-size: 1.2rem; letter-spacing: -0.2px; white-space: nowrap; 
 .ic { display: block; width: 24px; height: 24px; }
 .ic-ui { width: 20px; height: 20px; }
 .info-btn .ic { width: 19px; height: 19px; color: var(--muted); }
-.day-sky { display: grid; place-items: center; min-height: 26px; }
-.day-sky .ic { width: 26px; height: 26px; }
 .icon { display: grid; place-items: center; }
 .icon .ic { width: 21px; height: 21px; }
 .star[aria-pressed="true"] { color: #e8a400; }
 
 /* Numbers line up (snow totals, temperatures, percentages). */
-.val, .stat b, .pin-val, .day-temp, .day-snow, .report b, .section-count, .radar-time, .headline strong, .meter b { font-variant-numeric: tabular-nums; }
+.val, .stat b, .pin-val, .report b, .section-count, .radar-time, .headline strong, .meter b { font-variant-numeric: tabular-nums; }
 h1, .detail-title h2 { letter-spacing: -0.015em; }
 .stat b { letter-spacing: -0.02em; font-weight: 750; }
 
@@ -772,7 +780,6 @@ button, .row, summary { -webkit-tap-highlight-color: transparent; }
 .region .pct { font-size: 0.85rem; min-width: 52px; text-align: center; }
 
 /* UV index in the 7-day strip: the standard color scale. */
-.day-uv { font-size: 0.62rem; font-weight: 800; padding: 1px 5px; border-radius: 6px; margin-top: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .uv-low { background: #dcf2e3; color: #1f6b3a; }
 .uv-mod { background: #fbf0c4; color: #7a5a00; }
 .uv-high { background: #fde0c8; color: #9a4410; }
@@ -998,19 +1005,11 @@ body.reordering, body.reordering * { user-select: none; cursor: grabbing; }
 }
 
 /* Forecast days: tap one for its full forecast. */
-.day { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.day[aria-expanded="true"] { background: var(--accent-soft); }
-.day-wind { font-weight: 700; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .day-wind.windy { color: #c2410c; }
 :root[data-theme="dark"] .day-wind.windy { color: #fb923c; }
 /* The warmest and coldest a ski day feels with the wind; one that never gets above 0 °F stands out. */
-.day-feel, .day-wind { font-size: min(0.62rem, 2.55vw); }
-.day-feel { font-weight: 650; color: var(--muted); white-space: nowrap; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 /* The row's one label, over the first day's numbers (the other days keep its space). */
-.feel-label { align-self: flex-start; width: 0; height: 12px; margin: 2px 0 -2px 5px; font-size: min(0.56rem, 2.3vw); line-height: 12px; font-weight: 650; color: var(--muted); white-space: nowrap; position: relative; z-index: 1; }
-.day-feel.bitter { color: #1d4ed8; font-weight: 750; }
-:root[data-theme="dark"] .day-feel.bitter { color: #93c5fd; }
-.day-more { margin: -4px 0 12px; padding: 10px 12px; border-radius: 14px; background: var(--accent-soft); }
+.day-more { margin: 0 0 8px; padding: 6px 12px 10px; border-radius: 0 0 14px 14px; background: var(--accent-soft); }
 .dm-head { margin: 0 0 6px; font-size: 0.9rem; }
 .dm-facts { margin: 0 0 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
 .dm-facts div { min-width: 0; }
@@ -1044,6 +1043,7 @@ body.reordering, body.reordering * { user-select: none; cursor: grabbing; }
 .hr-line.hr-t { stroke: var(--hr-t); } .hr-line.hr-f { stroke: var(--hr-f); } .hr-line.hr-g { stroke: var(--hr-g); }
 .hr-area { fill: var(--hr-g); opacity: 0.1; }
 .hr-bar { fill: var(--snow); }
+.hr-arrows path { fill: none; stroke: var(--hr-g); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .hr-base { stroke: var(--muted); stroke-opacity: 0.35; }
 .hr-chart text { font-size: 11px; fill: var(--text); font-variant-numeric: tabular-nums; }
 .hr-num text, .hr-axis text { text-anchor: middle; }
@@ -1088,12 +1088,9 @@ body.reordering, body.reordering * { user-select: none; cursor: grabbing; }
 .rr-main .rd.past.snow i { background: color-mix(in srgb, var(--snow) 50%, var(--muted)); }
 .rr-main .rd small { color: color-mix(in srgb, var(--muted) 80%, transparent); font-weight: 650; }
 
-/* Forecast strip: UV is quiet text, colored only when it's high (6+). */
-.day-uv.uv-low, .day-uv.uv-mod { background: none; color: var(--muted); font-weight: 650; padding: 1px 0; }
 .week2 { margin: 2px 2px 2px; font-size: 0.86rem; }
 .week2 b { font-weight: 700; margin-right: 4px; }
 .fine { margin: 2px 2px 14px; font-size: 0.74rem; color: var(--muted); }
-:root[data-theme="dark"] .day-uv.uv-low, :root[data-theme="dark"] .day-uv.uv-mod { background: none; color: var(--muted); }
 
 /* Radar: a darker, cooler map in light mode so the white clouds read against it. */
 :root:not([data-theme="dark"]) #map[data-layer="radar"] .leaflet-tile-pane { filter: grayscale(0.7) contrast(1.15) brightness(0.62) sepia(0.12) hue-rotate(180deg); }

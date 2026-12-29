@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { blendForecast, mountainDays, mountainHours, hourlyChart, windChill, buildReport, durationHours, nwsSnowHours, parseCsc, seasonOf, spread, fullSpread, statusFor, withMountainSize, CSC_FEED } from '../src/report.js';
+import { blendForecast, mountainDays, mountainHours, windFrom, hourlyChart, windChill, buildReport, durationHours, nwsSnowHours, parseCsc, seasonOf, spread, fullSpread, statusFor, withMountainSize, CSC_FEED } from '../src/report.js';
 import { MODELS, snowHours, snowRatio } from '../src/models.js';
 import { RESORTS } from '../src/resorts.js';
 
@@ -461,6 +461,17 @@ test('mountainHours: models that run cold at night don’t set the temperature',
   assert.equal(temp(all), 5); // −15 °C
   assert.equal(temp({ gfs_seamless: -14, gem_seamless: -16, ukmo_global_deterministic_10km: -29 }), 5); // no Blend
   assert.equal(temp({ ecmwf_ifs025: -15 }), 5); // nothing else: better than no forecast
+});
+
+test('windFrom: averages across north, leans on the stronger winds, and claims nothing when calm or split', () => {
+  const near = (d, want) => assert.ok(Math.abs(((d - want + 540) % 360) - 180) < 1, `${d} not ${want}`);
+  near(windFrom([[350, 10], [10, 10]]), 0); // (not 180, the plain average)
+  near(windFrom([[270, 20], [270, 20], [0, 2]]), 272.9);
+  assert.equal(windFrom([[270, 15], [90, 15]]), null); // opposite ways
+  assert.equal(windFrom([[270, 2], [270, 2]]), null); // calm
+  assert.equal(windFrom([]), null);
+  const loc = (d) => ({ hourly: { time: [1798380000], temperature_2m: [-5], wind_speed_10m: [12], wind_direction_10m: [d] } });
+  near([...mountainHours([loc(280), loc(300)]).values()][0].d, 290);
 });
 
 test('hourlyChart: a day’s hours add up to its column, and agree with its feel and gusts', () => {

@@ -47,7 +47,7 @@ const localHour = (ms) => Number(new Intl.DateTimeFormat('en-US', { timeZone: TZ
 // before `ms`: the estimates are reckoned to it too, so every number on the map covers the same hours.
 export const REPORT_HOUR = 7;
 // How forecasts are made: published ones made another way are remade, not reused (scripts/build.mjs).
-export const FORECAST_METHOD = 6; // 6: each day's warmest feels-like too; 5: hourly temperatures without the models that run cold at night; 4: the next 3 days' range is every source, lowest to highest; 2: the cautious correction, NOAA's Blend unscaled, the scorecard's weights; 3: report days (+1d, +3d)
+export const FORECAST_METHOD = 7; // 7: the wind's direction by the hour; 6: each day's warmest feels-like too; 5: hourly temperatures without the models that run cold at night; 4: the next 3 days' range is every source, lowest to highest; 2: the cautious correction, NOAA's Blend unscaled, the scorecard's weights; 3: report days (+1d, +3d)
 export function reportAnchor(ms) {
   let t = Math.floor(ms / 3_600_000) * 3_600_000;
   for (let i = 0; i < 26 && localHour(t) !== REPORT_HOUR; i++) t -= 3_600_000;
@@ -219,24 +219,38 @@ const middleOf = (a) => { const v = [...a].sort((x, y) => x - y); const n = v.le
 // thermometers. Checked at 43 snow stations in all the areas that have them, Dec 7–28 2026: midnight to
 // 9 am the middle of all five ran 2.4° too cold a day ahead and 4.1° three days ahead; this, 0.4° and
 // 1.7° (within 3.7° and 4.5°, typically).
+//
+// d, the direction the wind comes from (degrees): the models' average, each counting by its speed (their
+// light winds point anywhere). null when it's calm or they disagree. Checked a day ahead against the same
+// six stations, Dec 2026: within 45° three hours in four, and 86% of the time in 10 mph or more; where
+// they disagreed (under 0.6 here) only 37%, so nothing is claimed then.
+export function windFrom(winds) {
+  const speed = winds.reduce((a, [, w]) => a + w, 0);
+  if (!winds.length || speed / winds.length < 3) return null;
+  const rad = Math.PI / 180;
+  const x = winds.reduce((a, [d, w]) => a + w * Math.sin(d * rad), 0);
+  const y = winds.reduce((a, [d, w]) => a + w * Math.cos(d * rad), 0);
+  return Math.hypot(x, y) / speed < 0.6 ? null : (Math.atan2(x, y) / rad + 360) % 360;
+}
 export function mountainHours(locs, models = []) {
-  const raw = new Map(); // ms → { t: [°C], cold: [°C], nbm: °C, w: [mph], g: [mph], c: [%] }
+  const raw = new Map(); // ms → { t: [°C], cold: [°C], nbm: °C, w: [mph], g: [mph], c: [%], d: [[°, mph]] }
   for (const [k, loc] of locs.entries()) {
     const h = loc?.hourly;
     const m = models[k];
     h?.time?.forEach((sec, i) => {
       const ms = sec * 1000;
-      if (!raw.has(ms)) raw.set(ms, { t: [], cold: [], nbm: null, w: [], g: [], c: [] });
+      if (!raw.has(ms)) raw.set(ms, { t: [], cold: [], nbm: null, w: [], g: [], c: [], d: [] });
       const e = raw.get(ms);
       const c = h.temperature_2m?.[i];
       if (m?.calibrated && c != null) e.nbm = c;
       for (const [key, v] of [[m?.valleyCold ? 'cold' : 't', c], ['w', h.wind_speed_10m?.[i]], ['g', h.wind_gusts_10m?.[i]], ['c', h.cloud_cover?.[i]]]) if (v != null) e[key].push(v);
+      if (h.wind_direction_10m?.[i] != null && h.wind_speed_10m?.[i] != null) e.d.push([h.wind_direction_10m[i], h.wind_speed_10m[i]]);
     });
   }
   return new Map([...raw].sort((a, b) => a[0] - b[0]).map(([ms, e]) => {
     const mid = middleOf(e.t.length ? e.t : e.cold);
     const t = mid == null ? null : (e.nbm == null ? mid : (mid + e.nbm) / 2) * 9 / 5 + 32;
-    return [ms, { t, f: t != null && e.w.length ? windChill(t, middleOf(e.w)) : null, g: middleOf(e.g), c: middleOf(e.c) }];
+    return [ms, { t, f: t != null && e.w.length ? windChill(t, middleOf(e.w)) : null, g: middleOf(e.g), c: middleOf(e.c), d: windFrom(e.d) }];
   }));
 }
 
@@ -264,7 +278,7 @@ export function mountainDays(hours) {
 }
 
 // The hourly charts on a resort's page: those hours for the forecast's days, with the snow in each.
-// { from: the first hour (ms), t, f, g, c (whole numbers), s: [inches] }. The snow in each hour is the
+// { from: the first hour (ms), t, f, g, c, d (whole numbers), s: [inches] }. The snow in each hour is the
 // day's forecast spread over its hours the way the sources spread theirs (their average, so an hour only
 // some call for still shows), so a day's hours add up to the number on its column.
 export function hourlyChart(hours, sources, days) {
@@ -287,11 +301,11 @@ export function hourlyChart(hours, sources, days) {
   }
   const from = list[0].ms;
   const n = Math.round((list.at(-1).ms - from) / HOUR) + 1;
-  const out = { from, t: Array(n).fill(null), f: Array(n).fill(null), g: Array(n).fill(null), c: Array(n).fill(null), s: Array(n).fill(null) };
+  const out = { from, t: Array(n).fill(null), f: Array(n).fill(null), g: Array(n).fill(null), c: Array(n).fill(null), d: Array(n).fill(null), s: Array(n).fill(null) };
   const whole = (v) => (v == null ? null : Math.round(v));
   for (const x of list) {
     const i = Math.round((x.ms - from) / HOUR);
-    for (const k of ['t', 'f', 'g', 'c']) out[k][i] = whole(x[k]);
+    for (const k of ['t', 'f', 'g', 'c', 'd']) out[k][i] = whole(x[k]);
     const sum = total.get(x.date);
     const snow = byDate.get(x.date).snow;
     // (Snow on the day's column that no source times: left out rather than guessed.)
