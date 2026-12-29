@@ -453,6 +453,16 @@ test('mountainDays: how cold and windy the ski day is, from its worst hours, not
   assert.equal(mountainDays(mountainHours([null, null])).size, 0);
 });
 
+test('mountainHours: models that run cold at night don’t set the temperature', () => {
+  const loc = (c) => ({ hourly: { time: [1798380000], temperature_2m: [c], wind_speed_10m: [0], wind_gusts_10m: [0], cloud_cover: [0] } });
+  const temp = (byId) => [...mountainHours(MODELS.map((m) => (m.id in byId ? loc(byId[m.id]) : null)), MODELS).values()][0].t;
+  // Two valley-cold models; the others say −14, −12 and −16 (NOAA's Blend): −14, then halfway to the Blend.
+  const all = { ecmwf_ifs025: -25, ukmo_global_deterministic_10km: -29, gfs_seamless: -14, gem_seamless: -12, ncep_nbm_conus: -16 };
+  assert.equal(temp(all), 5); // −15 °C
+  assert.equal(temp({ gfs_seamless: -14, gem_seamless: -16, ukmo_global_deterministic_10km: -29 }), 5); // no Blend
+  assert.equal(temp({ ecmwf_ifs025: -15 }), 5); // nothing else: better than no forecast
+});
+
 test('hourlyChart: a day’s hours add up to its column, and agree with its feel and gusts', () => {
   const HOUR = 3_600_000;
   const from = Date.parse('2026-12-26T00:00:00-07:00');

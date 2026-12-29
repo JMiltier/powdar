@@ -59,7 +59,7 @@ export async function buildStateReport({ code, name, resorts, prev, refresh, fet
     const fresh = resorts.map((r, i) => blendForecast({
       nws: nwsData[i],
       periods: nwsText[i],
-      mtn: mountainHours(MODELS.map((m, k) => modelData[k]?.[i])),
+      mtn: mountainHours(MODELS.map((m, k) => modelData[k]?.[i]), MODELS),
       sources: [
         { id: 'nws', hours: nwsSnowHours(nwsData[i]) },
         ...MODELS.map((m, k) => ({ id: m.id, hours: snowHours(modelData[k]?.[i]) })),

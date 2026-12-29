@@ -6,12 +6,14 @@ export const OPEN_METEO = 'https://api.open-meteo.com/v1/forecast';
 // US, so the mountains themselves are resolved), NOAA's National Blend of Models (its many models
 // corrected against what actually fell: the Weather Service's own starting point), and the UK Met
 // Office's 10 km model. days: how far each one reaches (so the request asks no further).
+// valleyCold: it chills mountainsides at night like valley floors, so its temperature is left out of
+// the hourly forecast (mountainHours in report.js).
 export const MODELS = [
-  { id: 'ecmwf_ifs025', label: 'European (ECMWF)' },
+  { id: 'ecmwf_ifs025', label: 'European (ECMWF)', valleyCold: true },
   { id: 'gfs_seamless', label: 'American (GFS/HRRR)' },
   { id: 'gem_seamless', label: 'Canadian (GEM)' },
   { id: 'ncep_nbm_conus', label: 'NOAA Blend (NBM)', days: 11, calibrated: true }, // (bias-corrected by NOAA: not scaled by our correction)
-  { id: 'ukmo_global_deterministic_10km', label: 'UK Met Office', days: 7 },
+  { id: 'ukmo_global_deterministic_10km', label: 'UK Met Office', days: 7, valleyCold: true },
 ];
 
 const FT_TO_M = 0.3048;

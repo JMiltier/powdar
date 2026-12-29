@@ -47,7 +47,7 @@ const localHour = (ms) => Number(new Intl.DateTimeFormat('en-US', { timeZone: TZ
 // before `ms`: the estimates are reckoned to it too, so every number on the map covers the same hours.
 export const REPORT_HOUR = 7;
 // How forecasts are made: published ones made another way are remade, not reused (scripts/build.mjs).
-export const FORECAST_METHOD = 4; // 4: the next 3 days' range is every source, lowest to highest; 2: the cautious correction, NOAA's Blend unscaled, the scorecard's weights; 3: report days (+1d, +3d)
+export const FORECAST_METHOD = 5; // 5: hourly temperatures without the models that run cold at night; 4: the next 3 days' range is every source, lowest to highest; 2: the cautious correction, NOAA's Blend unscaled, the scorecard's weights; 3: report days (+1d, +3d)
 export function reportAnchor(ms) {
   let t = Math.floor(ms / 3_600_000) * 3_600_000;
   for (let i = 0; i < 26 && localHour(t) !== REPORT_HOUR; i++) t -= 3_600_000;
@@ -214,19 +214,28 @@ const middleOf = (a) => { const v = [...a].sort((x, y) => x - y); const n = v.le
 
 // The weather at mid-mountain hour by hour, each number the middle of the models that have it: Map ms →
 // { t: °F, f: feels like (°F, with wind chill), g: gusts (mph), c: cloud cover (%) }.
-export function mountainHours(locs) {
-  const raw = new Map(); // ms → { t: [°C], w: [mph], g: [mph], c: [%] }
-  for (const loc of locs) {
+// models: what each of locs is (MODELS). Temperature leaves out the ones that run cold at night
+// (valleyCold), unless they're all there is, and leans on NOAA's Blend, which is corrected against
+// thermometers. Checked at 43 snow stations in all the areas that have them, Dec 7–28 2026: midnight to
+// 9 am the middle of all five ran 2.4° too cold a day ahead and 4.1° three days ahead; this, 0.4° and
+// 1.7° (within 3.7° and 4.5°, typically).
+export function mountainHours(locs, models = []) {
+  const raw = new Map(); // ms → { t: [°C], cold: [°C], nbm: °C, w: [mph], g: [mph], c: [%] }
+  for (const [k, loc] of locs.entries()) {
     const h = loc?.hourly;
+    const m = models[k];
     h?.time?.forEach((sec, i) => {
       const ms = sec * 1000;
-      if (!raw.has(ms)) raw.set(ms, { t: [], w: [], g: [], c: [] });
+      if (!raw.has(ms)) raw.set(ms, { t: [], cold: [], nbm: null, w: [], g: [], c: [] });
       const e = raw.get(ms);
-      for (const [k, v] of [['t', h.temperature_2m?.[i]], ['w', h.wind_speed_10m?.[i]], ['g', h.wind_gusts_10m?.[i]], ['c', h.cloud_cover?.[i]]]) if (v != null) e[k].push(v);
+      const c = h.temperature_2m?.[i];
+      if (m?.calibrated && c != null) e.nbm = c;
+      for (const [key, v] of [[m?.valleyCold ? 'cold' : 't', c], ['w', h.wind_speed_10m?.[i]], ['g', h.wind_gusts_10m?.[i]], ['c', h.cloud_cover?.[i]]]) if (v != null) e[key].push(v);
     });
   }
   return new Map([...raw].sort((a, b) => a[0] - b[0]).map(([ms, e]) => {
-    const t = e.t.length ? middleOf(e.t) * 9 / 5 + 32 : null;
+    const mid = middleOf(e.t.length ? e.t : e.cold);
+    const t = mid == null ? null : (e.nbm == null ? mid : (mid + e.nbm) / 2) * 9 / 5 + 32;
     return [ms, { t, f: t != null && e.w.length ? windChill(t, middleOf(e.w)) : null, g: middleOf(e.g), c: middleOf(e.c) }];
   }));
 }
@@ -235,9 +244,9 @@ export function mountainHours(locs) {
 // coldest it feels (°F), and gust, the strongest gust (mph). The Weather Service's high and low are for
 // a point often near the base, and its wind is the steady speed, so a bitter, gusty day up top can read
 // as a mild one.
-// Checked a day ahead against six mountain-pass stations, Dec 20–26 2026: feel within about 5° (2° too
-// warm on average), gusts within about 8 mph (3 too low). The models' steady wind alone ran 11 mph
-// too low up there, so it isn't shown.
+// Checked against six mountain-pass stations in Colorado, Dec 21–28 2026: feel within about 5° both a
+// day and three days ahead (2° and 1° too warm on average). Gusts, Dec 20–26: within about 8 mph (3 too
+// low). The models' steady wind alone ran 6 mph or more too low up there, so it isn't shown.
 export function mountainDays(hours) {
   const days = new Map(); // date → { feels, gusts }
   for (const [ms, e] of hours) {
@@ -1253,7 +1262,7 @@ export async function buildReport({ region: R = REGIONS.CO, fetch: fetchFn = fet
       ens: scaleEns(ensemble?.byId?.[r.id] ?? null, f),
       nws: nwsData[i],
       periods: nwsText[i],
-      mtn: mountainHours(MODELS.map((m, k) => modelData[k]?.[i])),
+      mtn: mountainHours(MODELS.map((m, k) => modelData[k]?.[i]), MODELS),
       sources: [
         { id: 'nws', hours: nwsSnowHours(nwsData[i]) },
         // (NOAA's Blend is bias-corrected already: not scaled again.)
