@@ -1282,7 +1282,7 @@ function renderDetail(r) {
     ${report}
     ${season}
     ${temps}
-    ${notes.length ? `<h3 class="section">About the data</h3><ul class="notes">${notes.map((n) => `<li>${n}</li>`).join('')}</ul>` : ''}`;
+    ${notes.length ? `<details class="about"${aboutOpen ? ' open' : ''}><summary><h3 class="section">About the data</h3></summary><ul class="notes">${notes.map((n) => `<li>${n}</li>`).join('')}</ul></details>` : ''}`;
   fillJumps();
   if (r.cams?.cams?.length) refreshCamAges(r);
   const fresh = $(`.trail-map[data-trail="${r.id}"]`);
@@ -1297,6 +1297,9 @@ function renderDetail(r) {
 // being read is lit.
 const JUMP_NAMES = { 'Last 7 days': 'Past week', 'Open terrain': 'Terrain', 'Snow report': 'Report', Temperature: 'Temps', 'About the data': 'Sources' };
 let jumpHeads = [];
+// (The sources stay folded until asked for, and open through a redraw once they are.)
+let aboutOpen = false;
+document.addEventListener('toggle', (e) => { if (e.target.matches?.('#detail .about')) aboutOpen = e.target.open; }, true);
 function fillJumps() {
   const nav = $('#detail .jumps');
   // (The first is the top of the page, the forecast.)
@@ -1316,7 +1319,7 @@ function lightJump() {
   const line = body.getBoundingClientRect().top + nav.offsetHeight + 24;
   let k = 0;
   for (let i = 1; i < jumpHeads.length; i++) if (jumpHeads[i].getBoundingClientRect().top <= line) k = i;
-  if (body.scrollTop > 0 && body.scrollTop + body.clientHeight >= body.scrollHeight - 2) k = jumpHeads.length - 1; // (the end: a short last section)
+  if (body.scrollTop > 0 && body.scrollTop + body.clientHeight >= body.scrollHeight - 2 && !jumpHeads.at(-1).closest('.about:not([open])')) k = jumpHeads.length - 1; // (the end: a short last section)
   if (k === litJump) return;
   litJump = k;
   nav.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-current', String(i === k)));
@@ -1324,6 +1327,8 @@ function lightJump() {
   nav.scrollTo({ left: on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2 });
 }
 function jumpTo(k) {
+  const fold = k ? jumpHeads[k].closest('.about') : null;
+  if (fold) fold.open = true;
   const body = $('#sheet-body');
   const nav = $('#detail .jumps');
   const top = k ? body.scrollTop + jumpHeads[k].getBoundingClientRect().top - body.getBoundingClientRect().top - nav.offsetHeight - 8 : 0;
@@ -2194,7 +2199,7 @@ function tempSection(r, notes) {
     : Math.abs(diff) <= 1 ? 'The last week has been <b>about normal</b>'
       : `The last week has been <span class="temp-diff ${diff > 0 ? 'warm' : 'cold'}">${Math.round(Math.abs(toUnit(diff, true)))}${unitLabel()} ${diff > 0 ? 'warmer' : 'colder'}</span> than normal`;
   const ahead = (r.forecast?.days ?? []).filter((d) => d.hi != null && d.lo != null).map((d) => [dayOfSeason(d.date), (d.hi + d.lo) / 2]);
-  notes.push(`Temperature: daily mean of the high and low at the ${sourceLink(SNOTEL_SITE(r.station), `${n.name} SNOTEL station`)} (USDA NRCS); normal range from the ${n.seasons} winters ${esc(n.first)} to ${esc(n.last)}. Forecast: the snow forecast's daily highs and lows at mid-mountain.`);
+  notes.push(`Temperature: daily mean of the high and low at the ${sourceLink(SNOTEL_SITE(r.station), `${n.name} SNOTEL station`)} (USDA NRCS); normal range from the ${n.seasons} winters ${esc(n.first)} to ${esc(n.last)}. Forecast: the Weather Service’s daily highs and lows, often nearer the base.`);
   return `
     <div class="season-title"><h3 class="section">Temperature</h3>${tempViewPick()}</div>
     <p class="season-head">${head}</p>

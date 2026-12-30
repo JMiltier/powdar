@@ -530,6 +530,11 @@ h1 { margin: 0; font-size: 1.2rem; letter-spacing: -0.2px; white-space: nowrap; 
 /* Where the numbers come from: small print at the very bottom of a resort's details. */
 .notes { list-style: none; margin: 0 2px 16px; padding: 0; font-size: 0.72rem; color: var(--muted); line-height: 1.45; }
 .notes li + li { margin-top: 6px; }
+.about { margin-bottom: 14px; }
+.about summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 4px; }
+.about summary::-webkit-details-marker { display: none; }
+.about summary::after { content: ''; width: 6px; height: 6px; margin-top: 6px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform 0.15s ease; }
+.about[open] summary::after { transform: rotate(45deg); }
 .notes a { color: var(--accent); }
 
 /* While a resort is open, its name and buttons replace the app header (phones). On wide screens the
